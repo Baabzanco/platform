@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
+  Check,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
   Eye,
   FileText,
@@ -10,6 +12,7 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  Search,
   Store,
   Trash2,
   User,
@@ -35,12 +38,9 @@ interface NewInPersonSaleModalProps {
 interface DraftSaleItem {
   id: string;
   productName: string;
-  customProductName: string;
   weight: string;
   unitPrice: string;
 }
-
-const CUSTOM_PRODUCT_VALUE = '__custom__';
 
 const QUICK_PAYMENT_METHODS = [
   'کارت‌خوان حضوری',
@@ -50,12 +50,248 @@ const QUICK_PAYMENT_METHODS = [
   'چک صیادی',
 ];
 
+function normalizePersianSearch(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+interface SearchableProductInputProps {
+  value: string;
+  placeholder?: string;
+  onChange: (name: string, defaultUnitPrice?: number) => void;
+}
+
+const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
+  value,
+  placeholder = 'جستجو یا انتخاب محصول...',
+  onChange,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+        setIsTyping(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const normalizedQuery = normalizePersianSearch(value);
+
+  const filteredProducts = useMemo(() => {
+    if (!isTyping || !normalizedQuery) return PRODUCT_CATALOG;
+    return PRODUCT_CATALOG.filter((prod) =>
+      normalizePersianSearch(prod.name).includes(normalizedQuery)
+    );
+  }, [isTyping, normalizedQuery]);
+
+  const exactMatchExists = useMemo(
+    () =>
+      Boolean(normalizedQuery) &&
+      PRODUCT_CATALOG.some(
+        (prod) => normalizePersianSearch(prod.name) === normalizedQuery
+      ),
+    [normalizedQuery]
+  );
+
+  const handleSelectCatalog = (name: string, defaultUnitPrice: number) => {
+    onChange(name, defaultUnitPrice);
+    setOpen(false);
+    setIsTyping(false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      setIsTyping(false);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActiveIndex(0);
+      } else if (filteredProducts.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % filteredProducts.length);
+      }
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (open && filteredProducts.length > 0) {
+        setActiveIndex(
+          (prev) => (prev - 1 + filteredProducts.length) % filteredProducts.length
+        );
+      }
+      return;
+    }
+    if (e.key === 'Enter' && open) {
+      e.preventDefault();
+      const target = filteredProducts[activeIndex];
+      if (target) {
+        handleSelectCatalog(target.name, target.defaultUnitPrice);
+      } else {
+        setOpen(false);
+        setIsTyping(false);
+      }
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative flex items-center">
+        <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-autocomplete="list"
+          value={value}
+          placeholder={placeholder}
+          onFocus={() => {
+            setOpen(true);
+            setIsTyping(false);
+            setActiveIndex(0);
+          }}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+            setIsTyping(true);
+            setActiveIndex(0);
+          }}
+          onKeyDown={handleKeyDown}
+          className="w-full h-10 pr-8 pl-14 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f5864]/20 focus:border-[#0f5864]"
+        />
+        <div className="absolute left-1.5 flex items-center gap-0.5">
+          {value && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="پاک کردن نام محصول"
+              onClick={() => {
+                onChange('');
+                setOpen(true);
+                setIsTyping(true);
+                setActiveIndex(0);
+                inputRef.current?.focus();
+              }}
+              className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="باز کردن فهرست محصولات"
+            onClick={() => {
+              setOpen((prev) => !prev);
+              setIsTyping(false);
+              if (!open) inputRef.current?.focus();
+            }}
+            className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${
+                open ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div
+          role="listbox"
+          className="absolute z-30 mt-1 w-full max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg py-1"
+        >
+          {filteredProducts.length > 0 ? (
+            filteredProducts.map((prod, index) => {
+              const isSelected =
+                normalizePersianSearch(prod.name) === normalizedQuery;
+              const isHighlighted = index === activeIndex;
+              return (
+                <button
+                  key={prod.name}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() =>
+                    handleSelectCatalog(prod.name, prod.defaultUnitPrice)
+                  }
+                  className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between gap-2 transition-colors ${
+                    isHighlighted
+                      ? 'bg-[#0f5864]/10 text-[#0f5864]'
+                      : 'text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                    {isSelected && (
+                      <Check className="w-3.5 h-3.5 text-[#0f5864] shrink-0" />
+                    )}
+                    <span className="truncate">{prod.name}</span>
+                  </span>
+                  <span className="tabular-nums text-[11px] text-slate-500 shrink-0">
+                    {new Intl.NumberFormat('fa-IR').format(prod.defaultUnitPrice)} ریال
+                  </span>
+                </button>
+              );
+            })
+          ) : (
+            <div className="px-3 py-2 text-[11px] text-slate-500">
+              محصولی با این نام در کاتالوگ یافت نشد.
+            </div>
+          )}
+
+          {value.trim() && !exactMatchExists && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange(value.trim());
+                setOpen(false);
+                setIsTyping(false);
+              }}
+              className="w-full px-3 py-2 text-right text-xs font-bold text-[#0f5864] border-t border-slate-100 hover:bg-[#0f5864]/5 flex items-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                ثبت دستی با نام «{value.trim()}»
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 function createDraftItem(index: number): DraftSaleItem {
   const defaultProd = PRODUCT_CATALOG[index % PRODUCT_CATALOG.length];
   return {
     id: `inperson-row-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
     productName: defaultProd.name,
-    customProductName: '',
     weight: '',
     unitPrice: String(defaultProd.defaultUnitPrice),
   };
@@ -112,7 +348,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         if (previewPhoto) {
           setPreviewPhoto(null);
         } else {
@@ -129,10 +365,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     let totalRial = 0;
     let validCount = 0;
     for (const row of items) {
-      const name =
-        row.productName === CUSTOM_PRODUCT_VALUE
-          ? row.customProductName.trim()
-          : row.productName.trim();
+      const name = row.productName.trim();
       const w = parseFloat(row.weight);
       const p = parseInt(row.unitPrice.replace(/[^\d]/g, ''), 10);
       if (name && Number.isFinite(w) && w > 0 && Number.isFinite(p) && p > 0) {
@@ -162,8 +395,19 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
 
   if (!open) return null;
 
-  const handleProductSelect = (rowId: string, selectedName: string) => {
-    const matched = PRODUCT_CATALOG.find((p) => p.name === selectedName);
+  const handleProductChange = (
+    rowId: string,
+    selectedName: string,
+    defaultUnitPrice?: number
+  ) => {
+    const matched =
+      defaultUnitPrice !== undefined
+        ? { defaultUnitPrice }
+        : PRODUCT_CATALOG.find(
+            (p) =>
+              normalizePersianSearch(p.name) ===
+              normalizePersianSearch(selectedName)
+          );
     setItems((prev) =>
       prev.map((row) =>
         row.id === rowId
@@ -180,7 +424,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
 
   const handleItemField = (
     rowId: string,
-    field: 'customProductName' | 'weight' | 'unitPrice',
+    field: 'weight' | 'unitPrice',
     value: string
   ) => {
     setItems((prev) =>
@@ -243,10 +487,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     const validItems: CreateInPersonSaleInput['items'] = [];
     for (let i = 0; i < items.length; i += 1) {
       const row = items[i];
-      const name =
-        row.productName === CUSTOM_PRODUCT_VALUE
-          ? row.customProductName.trim()
-          : row.productName.trim();
+      const name = row.productName.trim();
       const weight = parseFloat(row.weight);
       const unitPrice = parseInt(row.unitPrice.replace(/[^\d]/g, ''), 10);
 
@@ -502,7 +743,6 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
 
               <div className="space-y-2.5">
                 {items.map((row, idx) => {
-                  const isCustom = row.productName === CUSTOM_PRODUCT_VALUE;
                   const w = parseFloat(row.weight);
                   const p = parseInt(row.unitPrice.replace(/[^\d]/g, ''), 10);
                   const rowTotal =
@@ -520,22 +760,12 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             محصول ({toPersianDigits(idx + 1)})
                           </label>
-                          <select
+                          <SearchableProductInput
                             value={row.productName}
-                            onChange={(e) =>
-                              handleProductSelect(row.id, e.target.value)
+                            onChange={(name, defaultPrice) =>
+                              handleProductChange(row.id, name, defaultPrice)
                             }
-                            className="w-full h-10 px-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                          >
-                            {PRODUCT_CATALOG.map((prod) => (
-                              <option key={prod.name} value={prod.name}>
-                                {prod.name}
-                              </option>
-                            ))}
-                            <option value={CUSTOM_PRODUCT_VALUE}>
-                              + سایر محصولات (ورود دستی نام)
-                            </option>
-                          </select>
+                          />
                         </div>
 
                         <div className="sm:col-span-3">
@@ -589,22 +819,6 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
                           </button>
                         </div>
                       </div>
-
-                      {isCustom && (
-                        <input
-                          type="text"
-                          value={row.customProductName}
-                          onChange={(e) =>
-                            handleItemField(
-                              row.id,
-                              'customProductName',
-                              e.target.value
-                            )
-                          }
-                          placeholder="نام محصول را دستی وارد کنید..."
-                          className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                        />
-                      )}
 
                       {rowTotal > 0 && (
                         <div className="text-[11px] text-slate-600 tabular-nums flex justify-end">
