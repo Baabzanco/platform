@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Boxes,
+  ChevronLeft,
+  ClipboardList,
   Factory,
   FilePlus2,
   FileSpreadsheet,
@@ -26,7 +29,7 @@ interface SidebarProps {
   onRequestReset: () => void;
 }
 
-const NAV_ITEMS: Array<{
+interface NavItemConfig {
   id: Department;
   label: string;
   shortLabel: string;
@@ -34,27 +37,15 @@ const NAV_ITEMS: Array<{
   badgeKey?: NotificationDepartment;
   isDriver?: boolean;
   isInPerson?: boolean;
-}> = [
+}
+
+const ORDER_SUB_ITEMS: NavItemConfig[] = [
   {
     id: 'sales',
     label: 'بخش کارشناس فروش',
     shortLabel: 'فروش',
     icon: FilePlus2,
     badgeKey: 'sales',
-  },
-  {
-    id: 'in_person_sales',
-    label: 'فروش حضوری',
-    shortLabel: 'فروش حضوری',
-    icon: Store,
-    isInPerson: true,
-  },
-  {
-    id: 'management',
-    label: 'بخش مدیریت (تایید اعتبار)',
-    shortLabel: 'مدیریت',
-    icon: ShieldAlert,
-    badgeKey: 'management',
   },
   {
     id: 'production',
@@ -84,6 +75,29 @@ const NAV_ITEMS: Array<{
     icon: Navigation,
     isDriver: true,
   },
+];
+
+const STANDALONE_NAV_ITEMS: NavItemConfig[] = [
+  {
+    id: 'in_person_sales',
+    label: 'فروش حضوری',
+    shortLabel: 'فروش حضوری',
+    icon: Store,
+    isInPerson: true,
+  },
+  {
+    id: 'management',
+    label: 'بخش مدیریت (تایید اعتبار)',
+    shortLabel: 'مدیریت',
+    icon: ShieldAlert,
+    badgeKey: 'management',
+  },
+  {
+    id: 'inventory',
+    label: 'موجودی اقلام',
+    shortLabel: 'موجودی',
+    icon: Boxes,
+  },
   {
     id: 'access',
     label: 'سطح دسترسی کاربران',
@@ -104,6 +118,13 @@ const NAV_ITEMS: Array<{
   },
 ];
 
+const ALL_NAV_ITEMS: NavItemConfig[] = [
+  ...ORDER_SUB_ITEMS,
+  ...STANDALONE_NAV_ITEMS,
+];
+
+const ORDER_PAGE_IDS = new Set<Department>(ORDER_SUB_ITEMS.map((i) => i.id));
+
 const MOBILE_PRIMARY_TABS: Department[] = [
   'sales',
   'production',
@@ -120,17 +141,71 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRequestReset,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [ordersFlyoutOpen, setOrdersFlyoutOpen] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const ordersGroupRef = useRef<HTMLDivElement>(null);
 
-  const getBadgeCount = (item: (typeof NAV_ITEMS)[number]) => {
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openOrdersFlyout = () => {
+    clearCloseTimer();
+    setOrdersFlyoutOpen(true);
+  };
+
+  const scheduleCloseOrdersFlyout = () => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setOrdersFlyoutOpen(false);
+    }, 140);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
+
+  useEffect(() => {
+    if (!ordersFlyoutOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        ordersGroupRef.current &&
+        !ordersGroupRef.current.contains(e.target as Node)
+      ) {
+        setOrdersFlyoutOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOrdersFlyoutOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [ordersFlyoutOpen]);
+
+  const getBadgeCount = (item: NavItemConfig) => {
     if (item.badgeKey) return unreadCounts[item.badgeKey];
     if (item.isDriver) return rejectedDriverDocsCount;
     if (item.isInPerson) return rejectedInPersonDocsCount;
     return 0;
   };
 
+  const isOrdersSectionActive = ORDER_PAGE_IDS.has(activePage);
+  const totalOrdersBadgeCount = ORDER_SUB_ITEMS.reduce(
+    (sum, item) => sum + getBadgeCount(item),
+    0
+  );
+
   const isMoreActive =
     activePage === 'in_person_sales' ||
     activePage === 'management' ||
+    activePage === 'inventory' ||
     activePage === 'driver' ||
     activePage === 'access' ||
     activePage === 'customers' ||
@@ -156,8 +231,132 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Navigation Links */}
-        <nav aria-label="منوی بخش‌ها" className="flex-1 w-full flex flex-col items-center gap-3 overflow-visible">
-          {NAV_ITEMS.map((item) => {
+        <nav
+          aria-label="منوی بخش‌ها"
+          className="flex-1 w-full flex flex-col items-center gap-3 overflow-visible"
+        >
+          {/* Unified Orders Menu Trigger with Hover Flyout for All Departments */}
+          <div
+            ref={ordersGroupRef}
+            className="relative flex items-center justify-center"
+            onMouseEnter={openOrdersFlyout}
+            onMouseLeave={scheduleCloseOrdersFlyout}
+          >
+            <button
+              type="button"
+              onClick={() => setOrdersFlyoutOpen((prev) => !prev)}
+              onFocus={openOrdersFlyout}
+              aria-label="سفارشات بخش‌ها"
+              aria-haspopup="menu"
+              aria-expanded={ordersFlyoutOpen}
+              aria-current={isOrdersSectionActive ? 'page' : undefined}
+              className={`relative w-11 h-11 rounded-xl flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] focus-visible:ring-offset-2 ${
+                isOrdersSectionActive
+                  ? 'bg-[#0f5864] text-white shadow-sm'
+                  : ordersFlyoutOpen
+                    ? 'bg-slate-100 text-[#0f5864]'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-[#0f5864]'
+              }`}
+            >
+              <ClipboardList className="w-5 h-5" />
+              {totalOrdersBadgeCount > 0 && (
+                <span className="tabular-nums absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white">
+                  {totalOrdersBadgeCount}
+                </span>
+              )}
+            </button>
+
+            {/* Hover Flyout Submenu Listing All Order Department Pages */}
+            <div
+              role="menu"
+              aria-label="صفحات سفارشات بخش‌ها"
+              onMouseEnter={openOrdersFlyout}
+              onMouseLeave={scheduleCloseOrdersFlyout}
+              className={`absolute right-full top-0 pr-3 z-50 transition-all duration-150 ease-out ${
+                ordersFlyoutOpen
+                  ? 'opacity-100 translate-x-0 pointer-events-auto'
+                  : 'opacity-0 translate-x-2 pointer-events-none'
+              }`}
+            >
+              <div className="relative w-64 bg-white border border-slate-200 rounded-2xl shadow-[0_14px_34px_-6px_rgba(15,23,42,0.18)] overflow-visible py-2">
+                {/* Right-side Pointer Caret aligned with Orders icon */}
+                <span
+                  aria-hidden="true"
+                  className="absolute top-[18px] -right-[6px] w-3 h-3 rotate-45 bg-white border-t border-r border-slate-200"
+                />
+
+                <div className="px-3.5 pb-2 mb-1 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900">
+                    سفارشات بخش‌ها
+                  </span>
+                  {totalOrdersBadgeCount > 0 && (
+                    <span className="tabular-nums text-[11px] font-bold text-red-600">
+                      {totalOrdersBadgeCount} مورد جدید
+                    </span>
+                  )}
+                </div>
+
+                <div className="px-1.5 space-y-0.5">
+                  {ORDER_SUB_ITEMS.map((subItem) => {
+                    const SubIcon = subItem.icon;
+                    const isSubActive = activePage === subItem.id;
+                    const subBadge = getBadgeCount(subItem);
+
+                    return (
+                      <button
+                        key={subItem.id}
+                        type="button"
+                        role="menuitem"
+                        aria-current={isSubActive ? 'page' : undefined}
+                        onClick={() => {
+                          onSelectPage(subItem.id);
+                          setOrdersFlyoutOpen(false);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-xs transition-colors text-right ${
+                          isSubActive
+                            ? 'bg-[#0f5864] text-white font-bold shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-100 hover:text-[#0f5864] font-semibold'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <SubIcon
+                            className={`w-4 h-4 shrink-0 ${
+                              isSubActive ? 'text-white' : 'text-slate-500'
+                            }`}
+                          />
+                          <span className="truncate">{subItem.label}</span>
+                        </span>
+
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {subBadge > 0 && (
+                            <span
+                              className={`tabular-nums min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center ${
+                                isSubActive
+                                  ? 'bg-white text-[#0f5864]'
+                                  : 'bg-red-600 text-white'
+                              }`}
+                            >
+                              {subBadge}
+                            </span>
+                          )}
+                          <ChevronLeft
+                            className={`w-3.5 h-3.5 ${
+                              isSubActive ? 'text-white/85' : 'text-slate-300'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-8 h-px bg-slate-200 my-0.5" aria-hidden="true" />
+
+          {/* Standalone Pages (Inventory, Access Control, Customers, Training Media) */}
+          {STANDALONE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activePage === item.id;
             const badgeCount = getBadgeCount(item);
@@ -248,7 +447,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <div className="grid grid-cols-5 h-16 items-center px-1">
           {MOBILE_PRIMARY_TABS.map((tabId) => {
-            const item = NAV_ITEMS.find((n) => n.id === tabId)!;
+            const item = ALL_NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;
             const isActive = activePage === item.id;
             const badgeCount = getBadgeCount(item);
@@ -398,6 +597,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {unreadCounts.management}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onSelectPage('inventory');
+                }}
+                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors ${
+                  activePage === 'inventory'
+                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
+                    : 'text-slate-800 hover:bg-slate-50'
+                }`}
+              >
+                <Boxes className="w-5 h-5 shrink-0" />
+                <span>موجودی اقلام</span>
               </button>
 
               <button

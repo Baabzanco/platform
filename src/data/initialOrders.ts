@@ -52,6 +52,8 @@ export const DRIVERS: Driver[] = [
   { id: 'd-4', name: 'سعید محمدی', vehicle: 'نیسان یخچالدار' },
 ];
 
+export const SNAPP_DRIVER_NAME = 'اسنپ';
+
 const BASE_TIME = 1763700000000;
 
 const ALL_SEEN: Record<WorkflowDepartment, boolean> = {

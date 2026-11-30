@@ -3,6 +3,7 @@ import {
   ALL_DEPARTMENT_LABELS,
   DEPARTMENT_LABELS,
   INITIAL_ORDERS,
+  SNAPP_DRIVER_NAME,
 } from '../data/initialOrders';
 import {
   CreateInPersonSaleInput,
@@ -12,6 +13,7 @@ import {
   ReturnItemEntry,
   ReturnScope,
   ReturnToSalesSource,
+  SnappDeliveryInput,
   ToastNotification,
   ToastType,
   UnreadNotification,
@@ -657,6 +659,89 @@ export function useOrderStore() {
         `تحویل موفق — سفارش ${target.code}`,
         `سفارش ${target.code} توسط واحد ارسال تایید و تحویل راننده (${target.driverName}) گردید و در پنل رانندگان نمایش داده می‌شود.`,
         'ثبت خروج انجام شد',
+        'success'
+      );
+    },
+    [orders, pushToast]
+  );
+
+  // 7b. Shipping: register Snapp dispatch (dispatchTime + driverName + driverPhone) and send directly to Finance
+  const submitSnappDelivery = useCallback(
+    (orderId: string, input: SnappDeliveryInput) => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target) return;
+
+      const dispatchTime = input.dispatchTime.trim();
+      const driverName = input.driverName.trim();
+      const driverPhone = input.driverPhone.trim();
+      if (!dispatchTime || !driverName || !driverPhone) return;
+
+      const now = Date.now();
+      const stamp = formatTimeStamp();
+
+      setOrders((prev) =>
+        prev.map((order) => {
+          if (order.id !== orderId) return order;
+          return {
+            ...order,
+            status: 'delivered',
+            driverName: SNAPP_DRIVER_NAME,
+            lastActionAt: now,
+            seenByDept: {
+              ...order.seenByDept,
+              finance: false,
+            },
+            items: order.items.map((item) => ({
+              ...item,
+              deliveredWeight:
+                item.revisedWeight ??
+                item.producedWeight ??
+                item.requestedWeight,
+            })),
+            snappDelivery: {
+              dispatchTime,
+              driverName,
+              driverPhone,
+              submittedAt: stamp,
+              financeVerified: false,
+            },
+          };
+        })
+      );
+
+      const title = `ارسال با اسنپ ثبت شد — سفارش ${target.code}`;
+      const message = `سفارش ${target.code} (${target.customerName}) در ساعت ${dispatchTime} با اسنپ (راننده: ${driverName} — ${driverPhone}) ارسال شد و بدون نیاز به مدارک عکس و لوکیشن مستقیم برای بخش صدور فاکتور ارجاع گردید.`;
+      pushToast(title, message, 'ارسال مستقیم به صدور فاکتور', 'success');
+      queueDeptNotification('finance', title, message, 'success');
+    },
+    [orders, pushToast, queueDeptNotification]
+  );
+
+  // 7c. Finance: verify Snapp dispatch record (no invoice/receipt photos or location needed)
+  const verifySnappDeliveryInFinance = useCallback(
+    (orderId: string) => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target || !target.snappDelivery) return;
+
+      const stamp = formatTimeStamp();
+      setOrders((prev) =>
+        prev.map((order) => {
+          if (order.id !== orderId || !order.snappDelivery) return order;
+          return {
+            ...order,
+            snappDelivery: {
+              ...order.snappDelivery,
+              financeVerified: true,
+              financeVerifiedAt: stamp,
+            },
+          };
+        })
+      );
+
+      pushToast(
+        `ارسال با اسنپ تایید شد — سفارش ${target.code}`,
+        `ارسال سفارش ${target.code} از طریق اسنپ (راننده: ${target.snappDelivery.driverName} — ساعت ${target.snappDelivery.dispatchTime}) در بخش صدور فاکتور تایید نهایی شد.`,
+        'بخش صدور فاکتور',
         'success'
       );
     },
@@ -1502,6 +1587,8 @@ export function useOrderStore() {
     setOrderDriver,
     submitDiscrepancy,
     submitDelivery,
+    submitSnappDelivery,
+    verifySnappDeliveryInFinance,
     submitReturn,
     submitDriverReturn,
     receiveReturnInShipping,

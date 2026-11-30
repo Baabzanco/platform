@@ -110,7 +110,8 @@ export const DriverPage: React.FC<DriverPageProps> = ({
     return orders
       .filter(
         (order) =>
-          order.status === 'delivered' || isDriverVisibleReturn(order)
+          !order.snappDelivery &&
+          (order.status === 'delivered' || isDriverVisibleReturn(order))
       )
       .slice()
       .sort((a, b) => {

@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
+  ChevronDown,
   FilePlus2,
   Plus,
+  Search,
   Send,
   Trash2,
   Undo2,
@@ -16,7 +19,9 @@ import {
   PRODUCT_CATALOG,
 } from '../../data/initialOrders';
 import { CustomerRecord, CustomerStandingTier } from '../../types/customer';
-import { CreateOrderInput, Order } from '../../types/order';
+import { InventoryItem } from '../../types/inventory';
+import { CreateOrderInput, Order, ToastType } from '../../types/order';
+import { playWarningBeep } from '../../utils/audioSynth';
 import { formatRial, formatWeight } from '../../utils/formatters';
 import { CalendarDayInfo, toPersianDigits } from '../../utils/jalaliCalendar';
 
@@ -52,10 +57,286 @@ const STANDING_OPTIONS: Array<{
   },
 ];
 
+function normalizePersian(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function formatKgFa(val: number): string {
+  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(val)} کیلو`;
+}
+
+interface CatalogOption {
+  name: string;
+  group?: string;
+  defaultUnitPrice: number;
+  stockWeight: number | null; // null = custom / untracked
+  inventoryItem?: InventoryItem;
+}
+
+interface InvoiceProductComboboxProps {
+  value: string;
+  options: CatalogOption[];
+  isZeroStock: boolean;
+  onSelect: (name: string, unitPrice?: number, stockWeight?: number | null) => void;
+}
+
+const InvoiceProductCombobox: React.FC<InvoiceProductComboboxProps> = ({
+  value,
+  options,
+  isZeroStock,
+  onSelect,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+        setIsTyping(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const normalizedQuery = normalizePersian(value);
+
+  const filteredOptions = useMemo(() => {
+    if (!isTyping || !normalizedQuery) return options;
+    return options.filter(
+      (opt) =>
+        normalizePersian(opt.name).includes(normalizedQuery) ||
+        (opt.group && normalizePersian(opt.group).includes(normalizedQuery))
+    );
+  }, [options, isTyping, normalizedQuery]);
+
+  const exactMatchExists = useMemo(
+    () =>
+      Boolean(normalizedQuery) &&
+      options.some((opt) => normalizePersian(opt.name) === normalizedQuery),
+    [options, normalizedQuery]
+  );
+
+  const handleChoose = (opt: CatalogOption) => {
+    onSelect(opt.name, opt.defaultUnitPrice, opt.stockWeight);
+    setOpen(false);
+    setIsTyping(false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      setIsTyping(false);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActiveIndex(0);
+      } else if (filteredOptions.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % filteredOptions.length);
+      }
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (open && filteredOptions.length > 0) {
+        setActiveIndex(
+          (prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length
+        );
+      }
+      return;
+    }
+    if (e.key === 'Enter' && open) {
+      e.preventDefault();
+      const target = filteredOptions[activeIndex];
+      if (target) {
+        handleChoose(target);
+      } else {
+        setOpen(false);
+        setIsTyping(false);
+      }
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative flex items-center">
+        <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-autocomplete="list"
+          value={value}
+          placeholder="جستجو یا انتخاب محصول..."
+          onFocus={() => {
+            setOpen(true);
+            setIsTyping(false);
+            setActiveIndex(0);
+          }}
+          onChange={(e) => {
+            onSelect(e.target.value);
+            setOpen(true);
+            setIsTyping(true);
+            setActiveIndex(0);
+          }}
+          onKeyDown={handleKeyDown}
+          className={`w-full h-10 pr-8 pl-14 text-xs sm:text-[13px] bg-white border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
+            isZeroStock
+              ? 'border-red-400 focus:border-red-600 focus:ring-red-500/20'
+              : 'border-slate-300 focus:border-[#0f5864] focus:ring-[#0f5864]/15'
+          }`}
+        />
+        <div className="absolute left-1.5 flex items-center gap-0.5">
+          {value && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="پاک کردن نام محصول"
+              onClick={() => {
+                onSelect('');
+                setOpen(true);
+                setIsTyping(true);
+                setActiveIndex(0);
+                inputRef.current?.focus();
+              }}
+              className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="باز کردن فهرست محصولات"
+            onClick={() => {
+              setOpen((prev) => !prev);
+              setIsTyping(false);
+              if (!open) inputRef.current?.focus();
+            }}
+            className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${
+                open ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div
+          role="listbox"
+          className="absolute z-30 mt-1 w-full max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl py-1"
+        >
+          {filteredOptions.length > 0 ? (
+            filteredOptions.map((opt, index) => {
+              const isSelected = normalizePersian(opt.name) === normalizedQuery;
+              const isHighlighted = index === activeIndex;
+              const outOfStock = opt.stockWeight !== null && opt.stockWeight <= 0;
+
+              return (
+                <button
+                  key={opt.name}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => handleChoose(opt)}
+                  className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between gap-2 transition-colors ${
+                    isHighlighted
+                      ? outOfStock
+                        ? 'bg-red-50 text-red-900'
+                        : 'bg-[#0f5864]/10 text-[#0f5864]'
+                      : 'text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="inline-flex items-center gap-1.5 font-semibold max-w-full">
+                      {isSelected && (
+                        <Check className="w-3.5 h-3.5 text-[#0f5864] shrink-0" />
+                      )}
+                      <span className="truncate">{opt.name}</span>
+                    </div>
+                    {opt.group && (
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {opt.group}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-left shrink-0 tabular-nums">
+                    {opt.stockWeight !== null && (
+                      <div
+                        className={`text-[11px] font-bold ${
+                          outOfStock ? 'text-red-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {outOfStock
+                          ? 'ناموجود (۰ کیلو)'
+                          : `موجودی: ${formatKgFa(opt.stockWeight)}`}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-500">
+                      {new Intl.NumberFormat('fa-IR').format(opt.defaultUnitPrice)} ریال
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          ) : (
+            <div className="px-3 py-2 text-[11px] text-slate-500">
+              محصولی با این نام در انبار یافت نشد.
+            </div>
+          )}
+
+          {value.trim() && !exactMatchExists && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onSelect(value.trim());
+                setOpen(false);
+                setIsTyping(false);
+              }}
+              className="w-full px-3 py-2 text-right text-xs font-bold text-[#0f5864] border-t border-slate-100 hover:bg-[#0f5864]/5 flex items-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                ثبت دستی با نام «{value.trim()}»
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface InvoiceDraftRow {
   rowId: string;
   productName: string;
-  isCustomProduct: boolean;
   requestedWeight: string;
   unitPrice: string;
 }
@@ -66,20 +347,11 @@ interface NewInvoiceModalProps {
   defaultDateKey: string;
   weekDays: CalendarDayInfo[];
   customers: CustomerRecord[];
+  inventoryItems: InventoryItem[];
+  onNotify?: (title: string, message: string, tag: string, type: ToastType) => void;
   onClose: () => void;
   onCreateOrder: (input: CreateOrderInput) => void;
   onResubmitOrder: (orderId: string, input: CreateOrderInput) => void;
-}
-
-function makeEmptyRow(idx: number): InvoiceDraftRow {
-  const defaultProd = PRODUCT_CATALOG[idx % PRODUCT_CATALOG.length];
-  return {
-    rowId: `row-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-    productName: defaultProd.name,
-    isCustomProduct: false,
-    requestedWeight: '10',
-    unitPrice: String(defaultProd.defaultUnitPrice),
-  };
 }
 
 export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
@@ -88,6 +360,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   defaultDateKey,
   weekDays,
   customers,
+  inventoryItems,
+  onNotify,
   onClose,
   onCreateOrder,
   onResubmitOrder,
@@ -104,7 +378,55 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   const [deliverySlot, setDeliverySlot] = useState(DELIVERY_SLOTS[2]);
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState<InvoiceDraftRow[]>([]);
+  const [zeroStockAcknowledged, setZeroStockAcknowledged] = useState(false);
   const [error, setError] = useState('');
+
+  // Merge inventory items with fallback PRODUCT_CATALOG so every item has live stock & price
+  const catalogOptions = useMemo<CatalogOption[]>(() => {
+    const map = new Map<string, CatalogOption>();
+    for (const inv of inventoryItems) {
+      map.set(normalizePersian(inv.name), {
+        name: inv.name,
+        group: inv.group,
+        defaultUnitPrice: inv.price,
+        stockWeight: inv.totalWeight,
+        inventoryItem: inv,
+      });
+    }
+    for (const prod of PRODUCT_CATALOG) {
+      const key = normalizePersian(prod.name);
+      if (!map.has(key)) {
+        map.set(key, {
+          name: prod.name,
+          defaultUnitPrice: prod.defaultUnitPrice,
+          stockWeight: null,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [inventoryItems]);
+
+  const inventoryByNormalizedName = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    for (const inv of inventoryItems) {
+      map.set(normalizePersian(inv.name), inv);
+    }
+    return map;
+  }, [inventoryItems]);
+
+  const makeEmptyRow = (idx: number): InvoiceDraftRow => {
+    const inStockOptions = catalogOptions.filter(
+      (opt) => opt.stockWeight === null || opt.stockWeight > 0
+    );
+    const pool = inStockOptions.length > 0 ? inStockOptions : catalogOptions;
+    const defaultProd = pool[idx % pool.length] ?? PRODUCT_CATALOG[0];
+    return {
+      rowId: `row-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      productName: defaultProd.name,
+      requestedWeight: '10',
+      unitPrice: String(defaultProd.defaultUnitPrice),
+    };
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -121,19 +443,14 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       setDeliverySlot(editingOrder.deliverySlot || DELIVERY_SLOTS[2]);
       setNotes(editingOrder.notes);
       setRows(
-        editingOrder.items.map((item, idx) => {
-          const inCatalog = PRODUCT_CATALOG.some(
-            (p) => p.name === item.productName
-          );
-          return {
-            rowId: `edit-row-${idx}-${item.id}`,
-            productName: item.productName,
-            isCustomProduct: !inCatalog,
-            requestedWeight: String(item.requestedWeight),
-            unitPrice: String(item.unitPrice),
-          };
-        })
+        editingOrder.items.map((item, idx) => ({
+          rowId: `edit-row-${idx}-${item.id}`,
+          productName: item.productName,
+          requestedWeight: String(item.requestedWeight),
+          unitPrice: String(item.unitPrice),
+        }))
       );
+      setZeroStockAcknowledged(false);
       setError('');
     } else {
       setSelectedCustomerId('');
@@ -147,14 +464,16 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       setDeliverySlot(DELIVERY_SLOTS[2]);
       setNotes('');
       setRows([makeEmptyRow(0)]);
+      setZeroStockAcknowledged(false);
       setError('');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingOrder, defaultDateKey]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -164,6 +483,34 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     () => customers.find((c) => c.id === selectedCustomerId) ?? null,
     [customers, selectedCustomerId]
   );
+
+  // Detect any rows whose selected product currently has 0 stock in inventory
+  const zeroStockRowInfo = useMemo(() => {
+    const outOfStockNames: string[] = [];
+    const byRowId = new Map<string, InventoryItem>();
+
+    for (const row of rows) {
+      const matchedInv = inventoryByNormalizedName.get(
+        normalizePersian(row.productName)
+      );
+      if (matchedInv && matchedInv.totalWeight <= 0) {
+        byRowId.set(row.rowId, matchedInv);
+        if (!outOfStockNames.includes(matchedInv.name)) {
+          outOfStockNames.push(matchedInv.name);
+        }
+      }
+    }
+
+    return { byRowId, outOfStockNames };
+  }, [rows, inventoryByNormalizedName]);
+
+  const hasZeroStockItems = zeroStockRowInfo.outOfStockNames.length > 0;
+
+  // Reset acknowledgement whenever the set of zero-stock items changes
+  const zeroStockKey = zeroStockRowInfo.outOfStockNames.join('|');
+  useEffect(() => {
+    setZeroStockAcknowledged(false);
+  }, [zeroStockKey]);
 
   const totals = useMemo(() => {
     let totalWeight = 0;
@@ -216,29 +563,44 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     setAddress(found.address || '');
   };
 
-  const handleProductSelectChange = (rowId: string, value: string) => {
+  const handleProductSelect = (
+    rowId: string,
+    selectedName: string,
+    explicitUnitPrice?: number
+  ) => {
     setError('');
-    setRows((prev) =>
-      prev.map((row) => {
-        if (row.rowId !== rowId) return row;
-        if (value === '__custom__') {
-          return {
-            ...row,
-            isCustomProduct: true,
-            productName: '',
-          };
-        }
-        const catalogItem = PRODUCT_CATALOG.find((p) => p.name === value);
-        return {
-          ...row,
-          isCustomProduct: false,
-          productName: value,
-          unitPrice: catalogItem
-            ? String(catalogItem.defaultUnitPrice)
-            : row.unitPrice,
-        };
-      })
+    const matchedInv = inventoryByNormalizedName.get(
+      normalizePersian(selectedName)
     );
+    const matchedCatalog = catalogOptions.find(
+      (c) => normalizePersian(c.name) === normalizePersian(selectedName)
+    );
+    const nextPrice =
+      explicitUnitPrice ?? matchedInv?.price ?? matchedCatalog?.defaultUnitPrice;
+
+    setRows((prev) =>
+      prev.map((row) =>
+        row.rowId === rowId
+          ? {
+              ...row,
+              productName: selectedName,
+              unitPrice:
+                nextPrice !== undefined ? String(nextPrice) : row.unitPrice,
+            }
+          : row
+      )
+    );
+
+    // Fire immediate audible + toast alarm whenever a zero-stock product is chosen
+    if (matchedInv && matchedInv.totalWeight <= 0) {
+      playWarningBeep();
+      onNotify?.(
+        `هشدار عدم موجودی: ${matchedInv.name}`,
+        'موجودی این کالا صفر است. لطفاً به مشتری اعلام شود که تامین این کالا تضمینی نیست و ممکن است سفارش به دلیل عدم موجودی کنسل شود.',
+        'آلارم موجودی انبار',
+        'danger'
+      );
+    }
   };
 
   const handleRowChange = (
@@ -257,7 +619,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   };
 
   const handleRemoveRow = (rowId: string) => {
-    setRows((prev) => (prev.length > 1 ? prev.filter((r) => r.rowId !== rowId) : prev));
+    setRows((prev) =>
+      prev.length > 1 ? prev.filter((r) => r.rowId !== rowId) : prev
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -308,6 +672,14 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       return;
     }
 
+    if (hasZeroStockItems && !zeroStockAcknowledged) {
+      playWarningBeep();
+      setError(
+        `کالای ${zeroStockRowInfo.outOfStockNames.join('، ')} موجودی صفر دارد. پیش از ثبت سفارش، لطفاً تایید کنید که عدم تضمین تامین و احتمال کنسلی به مشتری اعلام شده است.`
+      );
+      return;
+    }
+
     const payload: CreateOrderInput = {
       customerId: selectedCustomerId || editingOrder?.customerId || undefined,
       customerName: customerName.trim(),
@@ -340,13 +712,15 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isEditing ? `اصلاح فاکتور سفارش ${editingOrder.code}` : 'ثبت فاکتور جدید'}
+      aria-label={
+        isEditing ? `اصلاح فاکتور سفارش ${editingOrder.code}` : 'ثبت فاکتور جدید'
+      }
       className="no-print fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white w-full max-w-[820px] rounded-t-2xl sm:rounded-xl border-t sm:border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[92vh]">
+      <div className="bg-white w-full max-w-[840px] rounded-t-2xl sm:rounded-xl border-t sm:border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[92vh]">
         {/* Mobile Drag Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
           <span className="w-10 h-1.5 rounded-full bg-slate-300" />
@@ -394,7 +768,9 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
               <Undo2 className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div className="space-y-0.5 leading-relaxed">
                 <div className="font-bold text-amber-900">
-                  علت برگشت از {ALL_DEPARTMENT_LABELS[editingOrder.salesReturn.source]} ({editingOrder.salesReturn.timestamp}):
+                  علت برگشت از{' '}
+                  {ALL_DEPARTMENT_LABELS[editingOrder.salesReturn.source]} (
+                  {editingOrder.salesReturn.timestamp}):
                 </div>
                 <p>{editingOrder.salesReturn.reason}</p>
               </div>
@@ -431,7 +807,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
-                      {c.managerName ? ` (${c.managerName})` : ''} — {c.financialStatusLabel}
+                      {c.managerName ? ` (${c.managerName})` : ''} —{' '}
+                      {c.financialStatusLabel}
                     </option>
                   ))}
                 </select>
@@ -502,7 +879,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                   {selectedCustomerRecord
                     ? ` (${selectedCustomerRecord.financialStatusLabel})`
                     : ''}
-                  ، این سفارش پس از ثبت ابتدا به صفحه <strong>مدیریت</strong> ارسال می‌شود و تنها پس از تایید مدیریت به بخش تولید خواهد رفت.
+                  ، این سفارش پس از ثبت ابتدا به صفحه <strong>مدیریت</strong>{' '}
+                  ارسال می‌شود و تنها پس از تایید مدیریت به بخش تولید خواهد رفت.
                 </span>
               </div>
             )}
@@ -673,57 +1051,53 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                   Number.isFinite(w) && w > 0 && Number.isFinite(p) && p > 0
                     ? w * p
                     : 0;
+                const matchedInv = inventoryByNormalizedName.get(
+                  normalizePersian(row.productName)
+                );
+                const isZeroStock = Boolean(
+                  matchedInv && matchedInv.totalWeight <= 0
+                );
+                const exceedsMaxRestriction = Boolean(
+                  matchedInv?.restriction?.maxOrderKg !== undefined &&
+                    Number.isFinite(w) &&
+                    w > matchedInv.restriction.maxOrderKg
+                );
 
                 return (
                   <div
                     key={row.rowId}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
+                    className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
+                      isZeroStock
+                        ? 'bg-red-50/45 border-red-300'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                       <div className="sm:col-span-5">
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          محصول ردیف {toPersianDigits(idx + 1)}
-                        </label>
-                        {!row.isCustomProduct ? (
-                          <select
-                            value={row.productName}
-                            onChange={(e) =>
-                              handleProductSelectChange(row.rowId, e.target.value)
-                            }
-                            className="w-full h-10 px-2.5 text-xs sm:text-[13px] bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                          >
-                            {PRODUCT_CATALOG.map((item) => (
-                              <option key={item.name} value={item.name}>
-                                {item.name}
-                              </option>
-                            ))}
-                            <option value="__custom__">+ وارد کردن نام محصول دلخواه...</option>
-                          </select>
-                        ) : (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={row.productName}
-                              onChange={(e) =>
-                                handleRowChange(row.rowId, 'productName', e.target.value)
-                              }
-                              placeholder="نام محصول را تایپ کنید..."
-                              className="flex-1 h-10 px-2.5 text-xs sm:text-[13px] bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleProductSelectChange(
-                                  row.rowId,
-                                  PRODUCT_CATALOG[0].name
-                                )
-                              }
-                              className="h-10 px-2 text-[11px] font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 whitespace-nowrap"
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="text-[11px] font-semibold text-slate-600">
+                            محصول ردیف {toPersianDigits(idx + 1)}
+                          </label>
+                          {matchedInv && (
+                            <span
+                              className={`text-[11px] font-bold tabular-nums ${
+                                isZeroStock ? 'text-red-600' : 'text-emerald-700'
+                              }`}
                             >
-                              فهرست
-                            </button>
-                          </div>
-                        )}
+                              {isZeroStock
+                                ? 'موجودی: ۰ کیلو (ناموجود)'
+                                : `موجودی: ${formatKgFa(matchedInv.totalWeight)}`}
+                            </span>
+                          )}
+                        </div>
+                        <InvoiceProductCombobox
+                          value={row.productName}
+                          options={catalogOptions}
+                          isZeroStock={isZeroStock}
+                          onSelect={(name, unitPrice) =>
+                            handleProductSelect(row.rowId, name, unitPrice)
+                          }
+                        />
                       </div>
 
                       <div className="sm:col-span-2">
@@ -737,7 +1111,11 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                           min="0"
                           value={row.requestedWeight}
                           onChange={(e) =>
-                            handleRowChange(row.rowId, 'requestedWeight', e.target.value)
+                            handleRowChange(
+                              row.rowId,
+                              'requestedWeight',
+                              e.target.value
+                            )
                           }
                           className="tabular-nums w-full h-10 px-2.5 text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
                         />
@@ -774,6 +1152,39 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                       </div>
                     </div>
 
+                    {/* Zero-Stock Inline Alarm Banner for Sales Specialist */}
+                    {isZeroStock && (
+                      <div
+                        role="alert"
+                        className="px-3 py-2.5 rounded-lg bg-red-600 text-white text-xs flex items-start gap-2 leading-relaxed shadow-xs"
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-200" />
+                        <div>
+                          <strong className="ml-1">
+                            آلارم عدم موجودی ({matchedInv?.name}):
+                          </strong>
+                          <span>
+                            موجودی این کالا در انبار صفر است. به مشتری باید اعلام
+                            شود که تامین این کالا تضمینی نیست و ممکن است سفارش به
+                            دلیل عدم موجودی کنسل شود.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Optional Inventory Restriction Hint */}
+                    {!isZeroStock &&
+                      (exceedsMaxRestriction || matchedInv?.restriction?.note) && (
+                        <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[11px] flex items-start gap-1.5 leading-relaxed">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                          <span>
+                            {exceedsMaxRestriction &&
+                              `وزن درخواستی از سقف محدودیت فروش (${formatKgFa(matchedInv!.restriction!.maxOrderKg!)}) بیشتر است. `}
+                            {matchedInv?.restriction?.note}
+                          </span>
+                        </div>
+                      )}
+
                     <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/70">
                       <span>جمع مبلغ ردیف {toPersianDigits(idx + 1)}</span>
                       <span className="tabular-nums font-bold text-slate-800">
@@ -784,6 +1195,45 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                 );
               })}
             </div>
+
+            {/* Aggregate Zero-Stock Customer Disclosure Acknowledgement */}
+            {hasZeroStockItems && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-red-50 border-2 border-red-300 space-y-2.5 text-xs text-red-950"
+              >
+                <div className="flex items-start gap-2 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold text-red-800">
+                      هشدار مهم ثبت سفارش با کالای ناموجود (
+                      {zeroStockRowInfo.outOfStockNames.join('، ')})
+                    </div>
+                    <p className="mt-0.5 text-red-900">
+                      موجودی این کالا در صفحه موجودی اقلام صفر است. حتماً پیش از
+                      ثبت نهایی به مشتری اعلام کنید که تامین این کالا تضمینی نیست
+                      و ممکن است سفارش به دلیل عدم موجودی کنسل شود.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 pt-2 border-t border-red-200/80 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={zeroStockAcknowledged}
+                    onChange={(e) => {
+                      setZeroStockAcknowledged(e.target.checked);
+                      if (e.target.checked) setError('');
+                    }}
+                    className="mt-0.5 w-4 h-4 accent-red-600 rounded shrink-0"
+                  />
+                  <span className="font-bold text-red-900 leading-relaxed">
+                    تایید می‌کنم به مشتری اعلام شد که تامین کالای ناموجود تضمینی
+                    نیست و احتمال کنسل شدن سفارش به دلیل عدم موجودی وجود دارد.
+                  </span>
+                </label>
+              </div>
+            )}
 
             {/* Live Invoice Summary Strip */}
             <div className="px-4 py-3 rounded-xl bg-[#0f5864]/8 border border-[#0f5864]/20 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-[13px]">

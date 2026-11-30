@@ -9,6 +9,7 @@ import {
   Scale,
   Search,
   Store,
+  Truck,
   Zap,
 } from 'lucide-react';
 import {
@@ -97,6 +98,11 @@ function hasPendingDriverDocs(order: Order): boolean {
   );
 }
 
+function hasPendingSnappDelivery(order: Order): boolean {
+  if (isAwaitingShippingReturn(order)) return false;
+  return Boolean(order.snappDelivery && !order.snappDelivery.financeVerified);
+}
+
 function hasRejectedDriverDocsAwaitingRetake(order: Order): boolean {
   if (isAwaitingShippingReturn(order)) return false;
   return Boolean(
@@ -108,6 +114,7 @@ function isFinancePriority(order: Order): boolean {
   return (
     isPendingReturnConfirmInFinance(order) ||
     hasPendingDriverDocs(order) ||
+    hasPendingSnappDelivery(order) ||
     order.status === 'finance_discrepancy_review' ||
     order.status === 'pending_finance_approval'
   );
@@ -115,7 +122,7 @@ function isFinancePriority(order: Order): boolean {
 
 function getFinanceSortRank(order: Order): number {
   if (isPendingReturnConfirmInFinance(order)) return 0;
-  if (hasPendingDriverDocs(order)) return 1;
+  if (hasPendingDriverDocs(order) || hasPendingSnappDelivery(order)) return 1;
   if (order.status === 'finance_discrepancy_review') return 2;
   if (order.status === 'pending_finance_approval') return 3;
   if (hasRejectedDriverDocsAwaitingRetake(order)) return 4;
@@ -163,6 +170,8 @@ export const FinancePage: React.FC<FinancePageProps> = ({
         order.code.toLowerCase().includes(q) ||
         order.customerName.toLowerCase().includes(q) ||
         (order.inPersonPaymentMethod ?? '').toLowerCase().includes(q) ||
+        (order.snappDelivery?.driverName ?? '').toLowerCase().includes(q) ||
+        (order.snappDelivery?.driverPhone ?? '').toLowerCase().includes(q) ||
         order.items.some((i) => i.productName.toLowerCase().includes(q))
       );
     });
@@ -276,6 +285,17 @@ export const FinancePage: React.FC<FinancePageProps> = ({
           : 'مدارک راننده رد شد — در انتظار عکس مجدد',
         className: 'text-red-700',
       };
+    }
+    if (order.snappDelivery) {
+      return order.snappDelivery.financeVerified
+        ? {
+            text: `ارسال با اسنپ تایید شد (${order.snappDelivery.driverName})`,
+            className: 'text-emerald-700',
+          }
+        : {
+            text: `ارسال با اسنپ (ساعت ${order.snappDelivery.dispatchTime}) — آماده تایید`,
+            className: 'text-emerald-700',
+          };
     }
     if (order.driverDelivery?.sentToFinance) {
       if (order.isInPersonSale) {
@@ -396,6 +416,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
             const returned = isReturnVisibleToFinance(order);
             const pendingReturnConfirm = isPendingReturnConfirmInFinance(order);
             const pendingDriverDocs = hasPendingDriverDocs(order);
+            const pendingSnapp = hasPendingSnappDelivery(order);
             const rejectedDriverDocs = hasRejectedDriverDocsAwaitingRetake(order);
             const discrepancy = order.status === 'finance_discrepancy_review';
             const readyForApproval = order.status === 'pending_finance_approval';
@@ -421,7 +442,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
             const returnedToSales = order.status === 'returned_to_sales';
             const cardStyle = pendingReturnConfirm
               ? 'border-2 border-red-500 bg-white shadow-md ring-2 ring-red-500/20'
-              : pendingDriverDocs
+              : pendingDriverDocs || pendingSnapp
                 ? 'border-2 border-emerald-600 bg-white shadow-md ring-2 ring-emerald-500/20'
                 : rejectedDriverDocs
                   ? 'border border-red-400 bg-red-50/25'
@@ -481,6 +502,19 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                           {isPartialReturn
                             ? ` · تحویل به مشتری: ${formatWeight(netDeliveredKg)}`
                             : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {pendingSnapp && order.snappDelivery && (
+                      <div className="no-print px-4 sm:px-5 py-2 bg-emerald-600 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5 shrink-0" />
+                          ارسال با اسنپ ثبت شد (بدون نیاز به عکس فاکتور، فیش و لوکیشن)
+                        </span>
+                        <span className="tabular-nums opacity-95 text-[11px]">
+                          ساعت {order.snappDelivery.dispatchTime} · راننده:{' '}
+                          {order.snappDelivery.driverName} ({order.snappDelivery.driverPhone})
                         </span>
                       </div>
                     )}

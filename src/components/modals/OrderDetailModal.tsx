@@ -30,11 +30,13 @@ import {
   ALL_DEPARTMENT_LABELS,
   DEPARTMENT_LABELS,
   DRIVERS,
+  SNAPP_DRIVER_NAME,
 } from '../../data/initialOrders';
 import {
   Order,
   OrderItem,
   ReturnToSalesSource,
+  SnappDeliveryInput,
   UploadedDocumentPhoto,
   WorkflowDepartment,
 } from '../../types/order';
@@ -67,12 +69,14 @@ interface OrderDetailModalProps {
   // Finance actions
   onApproveFinance: (orderId: string) => void;
   onVerifyDriverDocuments: (orderId: string) => void;
+  onVerifySnappDelivery?: (orderId: string) => void;
   onOpenRejectDriverDocs: (order: Order) => void;
   onCallCustomer: (order: Order) => void;
   // Shipping actions
   onSelectDriver: (orderId: string, driverName: string) => void;
   onOpenDiscrepancy: (order: Order) => void;
   onOpenDelivery: (order: Order) => void;
+  onSubmitSnappDelivery?: (orderId: string, input: SnappDeliveryInput) => void;
   onOpenReturn: (order: Order) => void;
   onOpenShippingReturnReceive?: (order: Order) => void;
   onDriverMissingWarning: (orderCode: string) => void;
@@ -82,6 +86,13 @@ interface OrderDetailModalProps {
   onOpenReturnToSales: (order: Order, source: ReturnToSalesSource) => void;
   onEditReturnedOrder?: (order: Order) => void;
   onOpenCustomerProfile?: (order: Order) => void;
+}
+
+function getCurrentTimeHHMM(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
@@ -96,11 +107,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   onApproveManagement,
   onApproveFinance,
   onVerifyDriverDocuments,
+  onVerifySnappDelivery,
   onOpenRejectDriverDocs,
   onCallCustomer,
   onSelectDriver,
   onOpenDiscrepancy,
   onOpenDelivery,
+  onSubmitSnappDelivery,
   onOpenReturn,
   onOpenShippingReturnReceive,
   onDriverMissingWarning,
@@ -114,9 +127,17 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     title: string;
     photo: UploadedDocumentPhoto;
   } | null>(null);
+  const [snappTime, setSnappTime] = useState<string>(getCurrentTimeHHMM);
+  const [snappDriverName, setSnappDriverName] = useState<string>('');
+  const [snappDriverPhone, setSnappDriverPhone] = useState<string>('');
+  const [snappError, setSnappError] = useState<string>('');
 
   useEffect(() => {
     setZoomedDoc(null);
+    setSnappTime(getCurrentTimeHHMM());
+    setSnappDriverName('');
+    setSnappDriverPhone('');
+    setSnappError('');
   }, [order?.id]);
 
   useEffect(() => {
@@ -205,9 +226,32 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
       !order.driverDelivery?.sentToFinance
   );
 
+  const isSnappSelected = order.driverName === SNAPP_DRIVER_NAME;
+
   const handleDeliveryClick = () => {
     if (!order.driverName) {
       onDriverMissingWarning(order.code);
+      return;
+    }
+    if (isSnappSelected) {
+      if (!snappTime.trim()) {
+        setSnappError('لطفاً ساعت ارسال را وارد کنید.');
+        return;
+      }
+      if (!snappDriverName.trim()) {
+        setSnappError('لطفاً نام راننده اسنپ را وارد کنید.');
+        return;
+      }
+      if (!snappDriverPhone.trim()) {
+        setSnappError('لطفاً شماره تلفن راننده اسنپ را وارد کنید.');
+        return;
+      }
+      setSnappError('');
+      onSubmitSnappDelivery?.(order.id, {
+        dispatchTime: snappTime.trim(),
+        driverName: snappDriverName.trim(),
+        driverPhone: snappDriverPhone.trim(),
+      });
       return;
     }
     onOpenDelivery(order);
@@ -315,6 +359,17 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           : 'مدارک راننده رد شد — در انتظار عکس مجدد',
         className: 'text-red-700',
       };
+    }
+    if (order.snappDelivery) {
+      return order.snappDelivery.financeVerified
+        ? {
+            text: `ارسال با اسنپ تایید شد (${order.snappDelivery.driverName})`,
+            className: 'text-emerald-700',
+          }
+        : {
+            text: `ارسال با اسنپ (ساعت ${order.snappDelivery.dispatchTime}) — آماده تایید`,
+            className: 'text-emerald-700',
+          };
     }
     if (!hideReturnForCurrentDept && order.driverDelivery?.sentToFinance) {
       if (order.isInPersonSale) {
@@ -1213,6 +1268,81 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             </div>
           )}
 
+          {/* Snapp Dispatch Details (Direct from Shipping -> Finance, no photos/location needed) */}
+          {(department === 'finance' ||
+            department === 'shipping' ||
+            department === 'sales') &&
+            order.snappDelivery && (
+              <div className="px-4 sm:px-5 py-4 bg-emerald-50/55 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <h4 className="text-[13px] font-bold text-emerald-950 inline-flex items-center gap-1.5">
+                      <Truck className="w-4 h-4 text-emerald-700 shrink-0" />
+                      ارسال از طریق اسنپ (بدون نیاز به عکس فاکتور، فیش واریزی و لوکیشن)
+                    </h4>
+                    <p className="text-xs text-emerald-800/85 tabular-nums">
+                      زمان ثبت توسط ارسال: {order.snappDelivery.submittedAt}
+                    </p>
+                  </div>
+
+                  {order.snappDelivery.financeVerified ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl sm:rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      تایید شده توسط صدور فاکتور ({order.snappDelivery.financeVerifiedAt})
+                    </span>
+                  ) : department === 'finance' && onVerifySnappDelivery ? (
+                    <button
+                      type="button"
+                      onClick={() => onVerifySnappDelivery(order.id)}
+                      className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors whitespace-nowrap"
+                    >
+                      <CheckCheck className="w-4 h-4 shrink-0" />
+                      تایید ارسال با اسنپ
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
+                      ارسال شده به بخش صدور فاکتور
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                    <span className="block text-[11px] text-slate-500 mb-0.5">
+                      ساعت ارسال
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="tabular-nums font-bold text-slate-900 inline-block"
+                    >
+                      {order.snappDelivery.dispatchTime}
+                    </span>
+                  </div>
+                  <div className="bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                    <span className="block text-[11px] text-slate-500 mb-0.5">
+                      نام راننده اسنپ
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {order.snappDelivery.driverName}
+                    </span>
+                  </div>
+                  <div className="bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                    <span className="block text-[11px] text-slate-500 mb-0.5">
+                      شماره تلفن راننده
+                    </span>
+                    <a
+                      href={`tel:${order.snappDelivery.driverPhone.replace(/[^0-9+]/g, '')}`}
+                      dir="ltr"
+                      className="tabular-nums font-bold text-[#0f5864] hover:underline inline-flex items-center gap-1"
+                    >
+                      {order.snappDelivery.driverPhone}
+                      <Phone className="w-3 h-3 shrink-0" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+
           {/* Driver-Submitted Delivery Photos in Invoice Issuance & Sales */}
           {(department === 'finance' || department === 'sales') &&
             !hideReturnForCurrentDept &&
@@ -1766,7 +1896,10 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   <select
                     id={`modal-driver-${order.id}`}
                     value={order.driverName}
-                    onChange={(e) => onSelectDriver(order.id, e.target.value)}
+                    onChange={(e) => {
+                      onSelectDriver(order.id, e.target.value);
+                      setSnappError('');
+                    }}
                     className="w-full sm:flex-1 h-11 sm:h-9 px-3 text-sm sm:text-xs font-medium bg-white border border-slate-300 rounded-xl sm:rounded-md focus:outline-none focus:border-[#0f5864]"
                   >
                     <option value="">-- انتخاب راننده --</option>
@@ -1775,8 +1908,94 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         {driver.name} ({driver.vehicle})
                       </option>
                     ))}
+                    <option value={SNAPP_DRIVER_NAME}>
+                      اسنپ (ارسال مستقیم به صدور فاکتور بدون نیاز به عکس و لوکیشن)
+                    </option>
                   </select>
                 </div>
+
+                {isSnappSelected && (
+                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-emerald-900">
+                      <span>
+                        اطلاعات ارسال با اسنپ (فیش واریزی، عکس فاکتور و لوکیشن نیاز نیست):
+                      </span>
+                      <span className="text-emerald-700">
+                        ارسال مستقیم به بخش صدور فاکتور
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor={`snapp-time-${order.id}`}
+                          className="block text-[11px] font-bold text-slate-700 mb-1"
+                        >
+                          ساعت ارسال <span className="text-red-600">*</span>
+                        </label>
+                        <input
+                          id={`snapp-time-${order.id}`}
+                          type="time"
+                          dir="ltr"
+                          value={snappTime}
+                          onChange={(e) => {
+                            setSnappTime(e.target.value);
+                            setSnappError('');
+                          }}
+                          className="w-full h-10 sm:h-9 px-3 text-xs tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`snapp-driver-name-${order.id}`}
+                          className="block text-[11px] font-bold text-slate-700 mb-1"
+                        >
+                          نام راننده اسنپ <span className="text-red-600">*</span>
+                        </label>
+                        <input
+                          id={`snapp-driver-name-${order.id}`}
+                          type="text"
+                          value={snappDriverName}
+                          onChange={(e) => {
+                            setSnappDriverName(e.target.value);
+                            setSnappError('');
+                          }}
+                          placeholder="مثلاً: علی رضایی"
+                          className="w-full h-10 sm:h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`snapp-driver-phone-${order.id}`}
+                          className="block text-[11px] font-bold text-slate-700 mb-1"
+                        >
+                          شماره تلفن راننده <span className="text-red-600">*</span>
+                        </label>
+                        <input
+                          id={`snapp-driver-phone-${order.id}`}
+                          type="tel"
+                          dir="ltr"
+                          value={snappDriverPhone}
+                          onChange={(e) => {
+                            setSnappDriverPhone(e.target.value);
+                            setSnappError('');
+                          }}
+                          placeholder="0912-000-0000"
+                          className="w-full h-10 sm:h-9 px-3 text-xs text-left tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                        />
+                      </div>
+                    </div>
+
+                    {snappError && (
+                      <div className="text-xs font-bold text-red-700 flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{snappError}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 flex-wrap">
                   <button
@@ -1803,7 +2022,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     className="min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-sm sm:text-xs font-bold bg-[#0f5864] text-white hover:bg-[#0b434d] transition-colors whitespace-nowrap"
                   >
                     <Truck className="w-4 h-4" />
-                    ثبت وزن و تحویل به راننده
+                    {isSnappSelected
+                      ? 'ثبت ارسال با اسنپ و ارسال به صدور فاکتور'
+                      : 'ثبت وزن و تحویل به راننده'}
                   </button>
                 </div>
               </div>
@@ -1831,7 +2052,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     {returned
                       ? 'بار مرجوعی تحویل گرفته شد و به تولید و صدور فاکتور ارسال گردید'
-                      : `با موفقیت تحویل داده شد${order.driverName ? ` (راننده: ${order.driverName})` : ''}`}
+                      : order.snappDelivery
+                        ? `ارسال با اسنپ ثبت و به صدور فاکتور ارسال شد (ساعت ${order.snappDelivery.dispatchTime} · ${order.snappDelivery.driverName} · ${order.snappDelivery.driverPhone})`
+                        : `با موفقیت تحویل داده شد${order.driverName ? ` (راننده: ${order.driverName})` : ''}`}
                   </span>
 
                   <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">

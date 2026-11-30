@@ -5,6 +5,7 @@ export type Department =
   | 'in_person_sales'
   | 'management'
   | 'production'
+  | 'inventory'
   | 'finance'
   | 'shipping'
   | 'driver'
@@ -139,6 +140,21 @@ export interface CustomerLocation {
   note?: string;
 }
 
+export interface SnappDeliveryRecord {
+  dispatchTime: string;
+  driverName: string;
+  driverPhone: string;
+  submittedAt: string;
+  financeVerified?: boolean;
+  financeVerifiedAt?: string;
+}
+
+export interface SnappDeliveryInput {
+  dispatchTime: string;
+  driverName: string;
+  driverPhone: string;
+}
+
 export interface Order {
   id: string;
   code: string;
@@ -158,6 +174,7 @@ export interface Order {
   routeOrder: number;
   customerLocation?: CustomerLocation;
   driverDelivery?: DriverDeliveryRecord;
+  snappDelivery?: SnappDeliveryRecord;
   rejection?: RejectionRecord;
   salesReturn?: SalesReturnRecord;
   managementApproval?: ManagementApprovalRecord;

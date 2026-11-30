@@ -34,6 +34,7 @@ import { CustomersListPage } from './components/pages/CustomersListPage';
 import { DriverPage } from './components/pages/DriverPage';
 import { FinancePage } from './components/pages/FinancePage';
 import { InPersonSalesPage } from './components/pages/InPersonSalesPage';
+import { InventoryPage } from './components/pages/InventoryPage';
 import { ManagementPage } from './components/pages/ManagementPage';
 import { ProductionPage } from './components/pages/ProductionPage';
 import { ProductPhotosPage } from './components/pages/ProductPhotosPage';
@@ -41,6 +42,7 @@ import { SalesPage } from './components/pages/SalesPage';
 import { ShippingPage } from './components/pages/ShippingPage';
 import { useAccessControl } from './hooks/useAccessControl';
 import { useCustomerStore } from './hooks/useCustomerStore';
+import { useInventoryStore } from './hooks/useInventoryStore';
 import { useOrderStore } from './hooks/useOrderStore';
 import { useProductPhotosStore } from './hooks/useProductPhotosStore';
 import { useTrainingVideosStore } from './hooks/useTrainingVideosStore';
@@ -79,6 +81,8 @@ export default function App() {
     setOrderDriver,
     submitDiscrepancy,
     submitDelivery,
+    submitSnappDelivery,
+    verifySnappDeliveryInFinance,
     submitReturn,
     submitDriverReturn,
     receiveReturnInShipping,
@@ -148,6 +152,19 @@ export default function App() {
     deleteVideo: deleteTrainingVideo,
     resetTrainingVideos,
   } = useTrainingVideosStore();
+
+  const {
+    items: inventoryItems,
+    announcements: inventoryAnnouncements,
+    updateItemInline: updateInventoryItemInline,
+    chargeItemStock: chargeInventoryStock,
+    calibrateItemStock: calibrateInventoryStock,
+    updateItemRestriction: updateInventoryRestriction,
+    zeroAllWarehouseStock,
+    addAnnouncement: addInventoryAnnouncement,
+    dismissAnnouncement: dismissInventoryAnnouncement,
+    resetInventoryDemoData,
+  } = useInventoryStore();
 
   const canViewProductPhotos = Boolean(
     currentUserGroup?.permissions.section_product_photos?.view
@@ -246,6 +263,7 @@ export default function App() {
       }
 
       if (activePage === 'driver') {
+        if (order.snappDelivery) continue;
         const isPartialRet =
           order.status === 'returned' &&
           Boolean(order.returnRecord) &&
@@ -549,7 +567,8 @@ export default function App() {
           {/* Top Weekly Daily Calendar Bar */}
           {activePage !== 'access' &&
             activePage !== 'customers' &&
-            activePage !== 'product_photos' && (
+            activePage !== 'product_photos' &&
+            activePage !== 'inventory' && (
             <DailyCalendarBar
               days={weekDays}
               selectedDateKey={selectedDateKey}
@@ -613,6 +632,22 @@ export default function App() {
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
               onOpenWeight={(order, item) => setWeightTarget({ order, item })}
+            />
+          )}
+
+          {activePage === 'inventory' && (
+            <InventoryPage
+              items={inventoryItems}
+              announcements={inventoryAnnouncements}
+              onUpdateItemInline={updateInventoryItemInline}
+              onChargeStock={chargeInventoryStock}
+              onCalibrateStock={calibrateInventoryStock}
+              onUpdateRestriction={updateInventoryRestriction}
+              onZeroAllWarehouse={zeroAllWarehouseStock}
+              onResetInventoryDemo={resetInventoryDemoData}
+              onAddAnnouncement={addInventoryAnnouncement}
+              onDismissAnnouncement={dismissInventoryAnnouncement}
+              onNotify={pushToast}
             />
           )}
 
@@ -812,11 +847,13 @@ export default function App() {
           onApproveManagement={approveManagementOrder}
           onApproveFinance={approveFinance}
           onVerifyDriverDocuments={verifyDriverDocumentsInFinance}
+          onVerifySnappDelivery={verifySnappDeliveryInFinance}
           onOpenRejectDriverDocs={(order) => setRejectDriverDocsOrder(order)}
           onCallCustomer={handleCallCustomer}
           onSelectDriver={setOrderDriver}
           onOpenDiscrepancy={(order) => setDiscrepancyOrder(order)}
           onOpenDelivery={(order) => setDeliveryOrder(order)}
+          onSubmitSnappDelivery={submitSnappDelivery}
           onOpenReturn={(order) => setReturnOrder(order)}
           onOpenShippingReturnReceive={(order) =>
             setShippingReturnReceiveOrder(order)
@@ -854,6 +891,7 @@ export default function App() {
           order={
             selectedOrder &&
             !selectedOrder.isInPersonSale &&
+            !selectedOrder.snappDelivery &&
             (selectedOrder.status === 'delivered' ||
               (selectedOrder.status === 'returned' &&
                 Boolean(selectedOrder.returnRecord) &&
@@ -1009,6 +1047,8 @@ export default function App() {
         defaultDateKey={selectedDateKey}
         weekDays={weekDays}
         customers={customers}
+        inventoryItems={inventoryItems}
+        onNotify={pushToast}
         onClose={() => setInvoiceModalState({ open: false, editingOrder: null })}
         onCreateOrder={(input) => {
           createOrder(input);
@@ -1074,6 +1114,7 @@ export default function App() {
           resetCustomers();
           resetProductPhotos();
           resetTrainingVideos();
+          resetInventoryDemoData();
         }}
       />
     </div>

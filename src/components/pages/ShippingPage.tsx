@@ -103,6 +103,12 @@ function getShippingStatusDisplay(order: Order): {
     return { label: 'مرجوع شده — نیازمند تایید ارسال', className: 'text-red-700' };
   }
   if (order.status === 'delivered') {
+    if (order.snappDelivery) {
+      return {
+        label: `ارسال با اسنپ (${order.snappDelivery.driverName} · ساعت ${order.snappDelivery.dispatchTime})`,
+        className: 'text-emerald-700',
+      };
+    }
     return { label: `تحویل به ${order.driverName}`, className: 'text-emerald-700' };
   }
   if (order.status === 'pending_shipping') {
@@ -141,7 +147,9 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
         order.code.toLowerCase().includes(q) ||
         order.address.toLowerCase().includes(q) ||
         order.district.toLowerCase().includes(q) ||
-        order.driverName.toLowerCase().includes(q)
+        order.driverName.toLowerCase().includes(q) ||
+        (order.snappDelivery?.driverName ?? '').toLowerCase().includes(q) ||
+        (order.snappDelivery?.driverPhone ?? '').toLowerCase().includes(q)
       );
     });
 

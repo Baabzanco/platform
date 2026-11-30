@@ -48,3 +48,38 @@ export function createCallRecordingWavUrl(durationSeconds: number, seed: number)
   const blob = new Blob([buffer], { type: 'audio/wav' });
   return URL.createObjectURL(blob);
 }
+
+/**
+ * Plays a short, subtle two-tone warning chime when an out-of-stock item is selected.
+ */
+export function playWarningBeep(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    [520, 440].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.12 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.12);
+      osc.stop(now + idx * 0.12 + 0.12);
+    });
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 400);
+  } catch {
+    // Ignore audio restriction errors
+  }
+}
