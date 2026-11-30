@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Scale,
   Search,
-  ShieldAlert,
   X,
 } from 'lucide-react';
 import { INVENTORY_CATEGORY_TABS } from '../../data/initialInventory';
@@ -20,7 +19,6 @@ import {
   InventoryAnnouncement,
   InventoryHistoryEntry,
   InventoryItem,
-  InventoryRestriction,
 } from '../../types/inventory';
 import { ToastType } from '../../types/order';
 import { toPersianDigits } from '../../utils/jalaliCalendar';
@@ -31,10 +29,6 @@ interface InventoryPageProps {
   onUpdateItemInline: (itemId: string, patch: InlineInventoryUpdateInput) => void;
   onChargeStock: (itemId: string, addWeightKg: number, note: string) => void;
   onCalibrateStock: (itemId: string, exactWeightKg: number, note: string) => void;
-  onUpdateRestriction: (
-    itemId: string,
-    restriction: InventoryRestriction | undefined
-  ) => void;
   onZeroAllWarehouse: () => void;
   onResetInventoryDemo: () => void;
   onAddAnnouncement: (
@@ -48,7 +42,6 @@ interface InventoryPageProps {
 
 interface RowDraft {
   price: string;
-  commission: string;
   totalWeight: string;
   salesPriority: string;
 }
@@ -102,7 +95,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   onUpdateItemInline,
   onChargeStock,
   onCalibrateStock,
-  onUpdateRestriction,
   onZeroAllWarehouse,
   onResetInventoryDemo,
   onAddAnnouncement,
@@ -119,7 +111,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [chargeItemId, setChargeItemId] = useState<string | null>(null);
   const [calibrateItemId, setCalibrateItemId] = useState<string | null>(null);
   const [historyItemId, setHistoryItemId] = useState<string | null>(null);
-  const [restrictionItemId, setRestrictionItemId] = useState<string | null>(null);
   const [announceOpen, setAnnounceOpen] = useState(false);
   const [resetWarehouseOpen, setResetWarehouseOpen] = useState(false);
 
@@ -128,10 +119,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [chargeNote, setChargeNote] = useState('');
   const [calibrateWeight, setCalibrateWeight] = useState('0');
   const [calibrateNote, setCalibrateNote] = useState('');
-  const [minOrderInput, setMinOrderInput] = useState('');
-  const [maxOrderInput, setMaxOrderInput] = useState('');
-  const [lowStockInput, setLowStockInput] = useState('');
-  const [restrictionNoteInput, setRestrictionNoteInput] = useState('');
   const [announceTitle, setAnnounceTitle] = useState('');
   const [announceMessage, setAnnounceMessage] = useState('');
   const [announceSeverity, setAnnounceSeverity] = useState<
@@ -150,10 +137,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     () => items.find((i) => i.id === historyItemId) ?? null,
     [items, historyItemId]
   );
-  const activeRestrictionItem = useMemo(
-    () => items.find((i) => i.id === restrictionItemId) ?? null,
-    [items, restrictionItemId]
-  );
 
   // Close active sub-modal on Escape
   useEffect(() => {
@@ -161,7 +144,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       chargeItemId !== null ||
       calibrateItemId !== null ||
       historyItemId !== null ||
-      restrictionItemId !== null ||
       announceOpen ||
       resetWarehouseOpen;
     if (!anyOpen) return;
@@ -171,7 +153,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         setChargeItemId(null);
         setCalibrateItemId(null);
         setHistoryItemId(null);
-        setRestrictionItemId(null);
         setAnnounceOpen(false);
         setResetWarehouseOpen(false);
       }
@@ -182,7 +163,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     chargeItemId,
     calibrateItemId,
     historyItemId,
-    restrictionItemId,
     announceOpen,
     resetWarehouseOpen,
   ]);
@@ -234,7 +214,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     return (
       drafts[item.id] ?? {
         price: String(item.price),
-        commission: String(item.commission),
         totalWeight: '',
         salesPriority: '',
       }
@@ -249,7 +228,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     setDrafts((prev) => {
       const existing = prev[item.id] ?? {
         price: String(item.price),
-        commission: String(item.commission),
         totalWeight: '',
         salesPriority: '',
       };
@@ -279,20 +257,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         return;
       }
       patch.price = parsedPrice;
-    }
-
-    if (draft.commission.trim() !== '') {
-      const parsedCommission = Number(draft.commission);
-      if (!Number.isFinite(parsedCommission) || parsedCommission < 0) {
-        onNotify(
-          'کمیسیون نامعتبر',
-          `لطفاً عدد معتبر برای کمیسیون «${item.name}» وارد کنید.`,
-          'موجودی اقلام',
-          'warning'
-        );
-        return;
-      }
-      patch.commission = parsedCommission;
     }
 
     if (draft.totalWeight.trim() !== '') {
@@ -325,8 +289,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
     const hasChange =
       (patch.price !== undefined && Math.round(patch.price) !== item.price) ||
-      (patch.commission !== undefined &&
-        Math.round(patch.commission) !== item.commission) ||
       (patch.totalWeight !== undefined &&
         Number(patch.totalWeight.toFixed(2)) !== item.totalWeight) ||
       (patch.salesPriority !== undefined &&
@@ -376,26 +338,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     setCalibrateNote('');
   };
 
-  const openRestrictionModal = (item: InventoryItem) => {
-    setRestrictionItemId(item.id);
-    setMinOrderInput(
-      item.restriction?.minOrderKg !== undefined
-        ? String(item.restriction.minOrderKg)
-        : ''
-    );
-    setMaxOrderInput(
-      item.restriction?.maxOrderKg !== undefined
-        ? String(item.restriction.maxOrderKg)
-        : ''
-    );
-    setLowStockInput(
-      item.restriction?.lowStockThresholdKg !== undefined
-        ? String(item.restriction.lowStockThresholdKg)
-        : ''
-    );
-    setRestrictionNoteInput(item.restriction?.note ?? '');
-  };
-
   const openAnnouncementModal = () => {
     const outNames = items
       .filter((i) => i.totalWeight <= 0)
@@ -441,37 +383,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       exact === 0 ? 'warning' : 'success'
     );
     setCalibrateItemId(null);
-  };
-
-  const handleConfirmRestriction = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeRestrictionItem) return;
-    const minVal = minOrderInput.trim() ? parseFloat(minOrderInput) : undefined;
-    const maxVal = maxOrderInput.trim() ? parseFloat(maxOrderInput) : undefined;
-    const lowVal = lowStockInput.trim() ? parseFloat(lowStockInput) : undefined;
-
-    onUpdateRestriction(activeRestrictionItem.id, {
-      minOrderKg:
-        minVal !== undefined && Number.isFinite(minVal) && minVal >= 0
-          ? minVal
-          : undefined,
-      maxOrderKg:
-        maxVal !== undefined && Number.isFinite(maxVal) && maxVal >= 0
-          ? maxVal
-          : undefined,
-      lowStockThresholdKg:
-        lowVal !== undefined && Number.isFinite(lowVal) && lowVal >= 0
-          ? lowVal
-          : undefined,
-      note: restrictionNoteInput.trim() || undefined,
-    });
-    onNotify(
-      'محدودیت فروش ذخیره شد',
-      `تنظیمات محدودیت برای «${activeRestrictionItem.name}» به‌روزرسانی شد.`,
-      'موجودی اقلام',
-      'success'
-    );
-    setRestrictionItemId(null);
   };
 
   const handleConfirmAnnouncement = (e: React.FormEvent) => {
@@ -678,7 +589,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
         {/* Inventory Data Table */}
         <div className="overflow-x-auto rounded-xl border border-slate-200/90">
-          <table className="w-full min-w-[1160px] border-collapse text-xs">
+          <table className="w-full min-w-[980px] border-collapse text-xs">
             <thead>
               <tr className="bg-slate-200/75 text-slate-700 border-b border-slate-200">
                 <th className="text-right font-bold px-3.5 py-3.5 whitespace-nowrap">
@@ -691,9 +602,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   قیمت
                 </th>
                 <th className="text-center font-bold px-2.5 py-3.5 whitespace-nowrap">
-                  کمیسیون
-                </th>
-                <th className="text-center font-bold px-2.5 py-3.5 whitespace-nowrap">
                   وزن کل
                 </th>
                 <th className="text-center font-bold px-2.5 py-3.5 whitespace-nowrap">
@@ -701,9 +609,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 </th>
                 <th className="text-center font-bold px-2 py-3.5 whitespace-nowrap">
                   قیمت جدید
-                </th>
-                <th className="text-center font-bold px-2 py-3.5 whitespace-nowrap">
-                  کمیسیون
                 </th>
                 <th className="text-center font-bold px-1.5 py-3.5 whitespace-nowrap">
                   عملیات
@@ -723,7 +628,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               {filteredItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={12}
+                    colSpan={10}
                     className="px-6 py-12 text-center text-slate-500"
                   >
                     <p className="text-sm font-semibold text-slate-700 mb-2">
@@ -748,12 +653,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   const isZeroStock = item.totalWeight <= 0;
                   const isEven = idx % 2 === 1;
                   const isSaved = justSavedId === item.id;
-                  const hasRestriction = Boolean(
-                    item.restriction &&
-                      (item.restriction.minOrderKg !== undefined ||
-                        item.restriction.maxOrderKg !== undefined ||
-                        item.restriction.note)
-                  );
 
                   const handleKeyDownSave = (
                     e: React.KeyboardEvent<HTMLInputElement>
@@ -783,21 +682,12 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                         <div className="font-bold text-slate-900 leading-snug">
                           {item.name}
                         </div>
-                        {(isZeroStock || hasRestriction) && (
+                        {isZeroStock && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px]">
-                            {isZeroStock && (
-                              <span className="font-bold text-red-600 inline-flex items-center gap-1">
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                                ناموجود (آلارم فروش فعال)
-                              </span>
-                            )}
-                            {hasRestriction && (
-                              <span className="font-semibold text-amber-700">
-                                {item.restriction?.maxOrderKg !== undefined
-                                  ? `سقف سفارش: ${formatKg(item.restriction.maxOrderKg)}`
-                                  : item.restriction?.note || 'دارای محدودیت'}
-                              </span>
-                            )}
+                            <span className="font-bold text-red-600 inline-flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              ناموجود (آلارم فروش فعال)
+                            </span>
                           </div>
                         )}
                       </td>
@@ -805,11 +695,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       {/* قیمت */}
                       <td className="px-2.5 py-2.5 text-center tabular-nums font-bold text-slate-800 whitespace-nowrap">
                         {formatInt(item.price)}
-                      </td>
-
-                      {/* کمیسیون */}
-                      <td className="px-2.5 py-2.5 text-center tabular-nums font-semibold text-slate-700 whitespace-nowrap">
-                        {formatInt(item.commission)}
                       </td>
 
                       {/* وزن کل */}
@@ -842,23 +727,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                           }
                           onKeyDown={handleKeyDownSave}
                           className="w-[88px] h-9 px-2 text-center text-xs font-semibold tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#0f5864] focus:ring-1 focus:ring-[#0f5864]/30"
-                        />
-                      </td>
-
-                      {/* کمیسیون جدید */}
-                      <td className="px-1.5 py-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="10000"
-                          dir="ltr"
-                          aria-label={`کمیسیون جدید ${item.name}`}
-                          value={draft.commission}
-                          onChange={(e) =>
-                            setDraftField(item, 'commission', e.target.value)
-                          }
-                          onKeyDown={handleKeyDownSave}
-                          className="w-[74px] h-9 px-2 text-center text-xs font-semibold tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#0f5864] focus:ring-1 focus:ring-[#0f5864]/30"
                         />
                       </td>
 
@@ -920,7 +788,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                         />
                       </td>
 
-                      {/* دکمه‌های کالیبره / شارژ / تاریخچه / محدودیت */}
+                      {/* دکمه‌های کالیبره / شارژ / تاریخچه */}
                       <td className="px-2.5 py-2">
                         <div className="flex items-center justify-center gap-1.5">
                           <button
@@ -943,17 +811,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                             className="h-9 px-2.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-colors whitespace-nowrap"
                           >
                             تاریخچه
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openRestrictionModal(item)}
-                            className={`h-9 px-2.5 rounded-md text-xs font-bold border transition-colors whitespace-nowrap ${
-                              hasRestriction
-                                ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-600 hover:text-white hover:border-amber-600'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'
-                            }`}
-                          >
-                            محدودیت
                           </button>
                         </div>
                       </td>
@@ -1294,144 +1151,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* ==================== MODAL: محدودیت فروش ==================== */}
-      {activeRestrictionItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`محدودیت فروش ${activeRestrictionItem.name}`}
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setRestrictionItemId(null);
-          }}
-        >
-          <form
-            onSubmit={handleConfirmRestriction}
-            className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
-          >
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
-                <h2 className="text-sm font-bold text-slate-900 truncate">
-                  محدودیت فروش — {activeRestrictionItem.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRestrictionItemId(null)}
-                aria-label="بستن"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/70"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-bold text-slate-700">
-                    حداقل سفارش (کیلو)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    dir="ltr"
-                    value={minOrderInput}
-                    onChange={(e) => setMinOrderInput(e.target.value)}
-                    placeholder="مثلاً 5"
-                    className="w-full h-10 px-3 text-xs tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block font-bold text-slate-700">
-                    حداکثر سفارش (کیلو)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    dir="ltr"
-                    value={maxOrderInput}
-                    onChange={(e) => setMaxOrderInput(e.target.value)}
-                    placeholder="مثلاً 50"
-                    className="w-full h-10 px-3 text-xs tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-bold text-slate-700">
-                  آستانه هشدار کمبود موجودی (کیلو)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  dir="ltr"
-                  value={lowStockInput}
-                  onChange={(e) => setLowStockInput(e.target.value)}
-                  placeholder="مثلاً 20"
-                  className="w-full h-10 px-3 text-xs tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-bold text-slate-700">
-                  توضیح محدودیت برای کارشناس فروش
-                </label>
-                <textarea
-                  rows={2}
-                  value={restrictionNoteInput}
-                  onChange={(e) => setRestrictionNoteInput(e.target.value)}
-                  placeholder="مثلاً: فروش فقط با هماهنگی واحد تامین یا صرفاً برای مشتریان VIP..."
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                />
-              </div>
-            </div>
-
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-              {activeRestrictionItem.restriction ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateRestriction(activeRestrictionItem.id, undefined);
-                    onNotify(
-                      'محدودیت حذف شد',
-                      `محدودیت فروش «${activeRestrictionItem.name}» برداشته شد.`,
-                      'موجودی اقلام',
-                      'info'
-                    );
-                    setRestrictionItemId(null);
-                  }}
-                  className="px-3 py-2 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 transition-colors"
-                >
-                  حذف محدودیت
-                </button>
-              ) : (
-                <span />
-              )}
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRestrictionItemId(null)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors"
-                >
-                  ذخیره محدودیت
-                </button>
-              </div>
-            </div>
-          </form>
         </div>
       )}
 

@@ -159,7 +159,6 @@ export default function App() {
     updateItemInline: updateInventoryItemInline,
     chargeItemStock: chargeInventoryStock,
     calibrateItemStock: calibrateInventoryStock,
-    updateItemRestriction: updateInventoryRestriction,
     zeroAllWarehouseStock,
     addAnnouncement: addInventoryAnnouncement,
     dismissAnnouncement: dismissInventoryAnnouncement,
@@ -642,7 +641,6 @@ export default function App() {
               onUpdateItemInline={updateInventoryItemInline}
               onChargeStock={chargeInventoryStock}
               onCalibrateStock={calibrateInventoryStock}
-              onUpdateRestriction={updateInventoryRestriction}
               onZeroAllWarehouse={zeroAllWarehouseStock}
               onResetInventoryDemo={resetInventoryDemoData}
               onAddAnnouncement={addInventoryAnnouncement}
