@@ -18,14 +18,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Department, NotificationDepartment } from '../types/order';
+import { Department } from '../types/order';
 
 interface SidebarProps {
   activePage: Department;
   onSelectPage: (page: Department) => void;
-  unreadCounts: Record<NotificationDepartment, number>;
-  rejectedDriverDocsCount: number;
-  rejectedInPersonDocsCount: number;
+  pendingCounts: Partial<Record<Department, number>>;
   onRequestReset: () => void;
 }
 
@@ -34,9 +32,6 @@ interface NavItemConfig {
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
-  badgeKey?: NotificationDepartment;
-  isDriver?: boolean;
-  isInPerson?: boolean;
 }
 
 const ORDER_SUB_ITEMS: NavItemConfig[] = [
@@ -45,35 +40,30 @@ const ORDER_SUB_ITEMS: NavItemConfig[] = [
     label: 'بخش کارشناس فروش',
     shortLabel: 'فروش',
     icon: FilePlus2,
-    badgeKey: 'sales',
   },
   {
     id: 'production',
     label: 'بخش تولید',
     shortLabel: 'تولید',
     icon: Factory,
-    badgeKey: 'production',
   },
   {
     id: 'finance',
     label: 'بخش صدور فاکتور',
     shortLabel: 'فاکتور',
     icon: FileSpreadsheet,
-    badgeKey: 'finance',
   },
   {
     id: 'shipping',
     label: 'بخش ارسال',
     shortLabel: 'ارسال',
     icon: Truck,
-    badgeKey: 'shipping',
   },
   {
     id: 'driver',
     label: 'پنل رانندگان',
     shortLabel: 'راننده',
     icon: Navigation,
-    isDriver: true,
   },
 ];
 
@@ -83,14 +73,12 @@ const STANDALONE_NAV_ITEMS: NavItemConfig[] = [
     label: 'فروش حضوری',
     shortLabel: 'فروش حضوری',
     icon: Store,
-    isInPerson: true,
   },
   {
     id: 'management',
     label: 'بخش مدیریت (تایید اعتبار)',
     shortLabel: 'مدیریت',
     icon: ShieldAlert,
-    badgeKey: 'management',
   },
   {
     id: 'inventory',
@@ -135,9 +123,7 @@ const MOBILE_PRIMARY_TABS: Department[] = [
 export const Sidebar: React.FC<SidebarProps> = ({
   activePage,
   onSelectPage,
-  unreadCounts,
-  rejectedDriverDocsCount,
-  rejectedInPersonDocsCount,
+  pendingCounts,
   onRequestReset,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -189,16 +175,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [ordersFlyoutOpen]);
 
-  const getBadgeCount = (item: NavItemConfig) => {
-    if (item.badgeKey) return unreadCounts[item.badgeKey];
-    if (item.isDriver) return rejectedDriverDocsCount;
-    if (item.isInPerson) return rejectedInPersonDocsCount;
-    return 0;
-  };
+  const getBadgeCount = (id: Department) => pendingCounts[id] ?? 0;
 
   const isOrdersSectionActive = ORDER_PAGE_IDS.has(activePage);
   const totalOrdersBadgeCount = ORDER_SUB_ITEMS.reduce(
-    (sum, item) => sum + getBadgeCount(item),
+    (sum, item) => sum + getBadgeCount(item.id),
     0
   );
 
@@ -212,9 +193,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     activePage === 'product_photos';
 
   const moreBadgeCount =
-    unreadCounts.management +
-    rejectedDriverDocsCount +
-    rejectedInPersonDocsCount;
+    getBadgeCount('management') +
+    getBadgeCount('driver') +
+    getBadgeCount('in_person_sales');
 
   return (
     <>
@@ -260,7 +241,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <ClipboardList className="w-5 h-5" />
               {totalOrdersBadgeCount > 0 && (
-                <span className="tabular-nums absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white">
+                <span
+                  title={`${totalOrdersBadgeCount} سفارش تعیین تکلیف نشده`}
+                  className="tabular-nums absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white shadow-xs"
+                >
                   {totalOrdersBadgeCount}
                 </span>
               )}
@@ -285,13 +269,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="absolute top-[18px] -right-[6px] w-3 h-3 rotate-45 bg-white border-t border-r border-slate-200"
                 />
 
-                <div className="px-3.5 pb-2 mb-1 border-b border-slate-100 flex items-center justify-between">
+                <div className="px-3.5 pb-2 mb-1 border-b border-slate-100 flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900">
                     سفارشات بخش‌ها
                   </span>
                   {totalOrdersBadgeCount > 0 && (
-                    <span className="tabular-nums text-[11px] font-bold text-red-600">
-                      {totalOrdersBadgeCount} مورد جدید
+                    <span className="tabular-nums text-[11px] font-bold text-red-600 whitespace-nowrap">
+                      {totalOrdersBadgeCount} تعیین تکلیف نشده
                     </span>
                   )}
                 </div>
@@ -300,7 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {ORDER_SUB_ITEMS.map((subItem) => {
                     const SubIcon = subItem.icon;
                     const isSubActive = activePage === subItem.id;
-                    const subBadge = getBadgeCount(subItem);
+                    const subBadge = getBadgeCount(subItem.id);
 
                     return (
                       <button
@@ -330,6 +314,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span className="flex items-center gap-1.5 shrink-0">
                           {subBadge > 0 && (
                             <span
+                              title={`${subBadge} سفارش تعیین تکلیف نشده`}
                               className={`tabular-nums min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center ${
                                 isSubActive
                                   ? 'bg-white text-[#0f5864]'
@@ -355,11 +340,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <div className="w-8 h-px bg-slate-200 my-0.5" aria-hidden="true" />
 
-          {/* Standalone Pages (Inventory, Access Control, Customers, Training Media) */}
+          {/* Standalone Pages (In-Person, Management, Inventory, Access Control, Customers, Training Media) */}
           {STANDALONE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activePage === item.id;
-            const badgeCount = getBadgeCount(item);
+            const badgeCount = getBadgeCount(item.id);
 
             return (
               <React.Fragment key={item.id}>
@@ -382,7 +367,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Icon className="w-5 h-5" />
                   {badgeCount > 0 && (
-                    <span className="tabular-nums absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white">
+                    <span
+                      title={`${badgeCount} سفارش تعیین تکلیف نشده`}
+                      className="tabular-nums absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white shadow-xs"
+                    >
                       {badgeCount}
                     </span>
                   )}
@@ -450,7 +438,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const item = ALL_NAV_ITEMS.find((n) => n.id === tabId)!;
             const Icon = item.icon;
             const isActive = activePage === item.id;
-            const badgeCount = getBadgeCount(item);
+            const badgeCount = getBadgeCount(item.id);
 
             return (
               <button
@@ -569,9 +557,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Store className="w-5 h-5 shrink-0" />
                   <span>فروش حضوری</span>
                 </span>
-                {rejectedInPersonDocsCount > 0 && (
+                {getBadgeCount('in_person_sales') > 0 && (
                   <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {rejectedInPersonDocsCount}
+                    {getBadgeCount('in_person_sales')}
                   </span>
                 )}
               </button>
@@ -592,9 +580,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <ShieldAlert className="w-5 h-5 shrink-0" />
                   <span>بخش مدیریت (تایید اعتبار)</span>
                 </span>
-                {unreadCounts.management > 0 && (
+                {getBadgeCount('management') > 0 && (
                   <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {unreadCounts.management}
+                    {getBadgeCount('management')}
                   </span>
                 )}
               </button>
@@ -631,9 +619,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Navigation className="w-5 h-5 shrink-0" />
                   <span>پنل رانندگان</span>
                 </span>
-                {rejectedDriverDocsCount > 0 && (
+                {getBadgeCount('driver') > 0 && (
                   <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {rejectedDriverDocsCount}
+                    {getBadgeCount('driver')}
                   </span>
                 )}
               </button>

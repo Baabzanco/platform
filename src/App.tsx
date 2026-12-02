@@ -48,7 +48,6 @@ import { useProductPhotosStore } from './hooks/useProductPhotosStore';
 import { useTrainingVideosStore } from './hooks/useTrainingVideosStore';
 import {
   Department,
-  NotificationDepartment,
   Order,
   OrderItem,
   ReturnToSalesSource,
@@ -69,7 +68,6 @@ const FULL_ACCESS: AccessControlHelpers = {
 export default function App() {
   const {
     orders,
-    unreadByDept,
     toasts,
     dismissToast,
     pushToast,
@@ -338,43 +336,135 @@ export default function App() {
     [dayOrders]
   );
 
-  // Count of orders with Finance-rejected driver photos (for red Driver nav badge — excludes in-person sales)
-  const rejectedDriverDocsCount = useMemo(
-    () =>
-      orders.filter((order) => {
-        if (order.isInPersonSale) return false;
-        const isPartialRet =
-          order.status === 'returned' &&
-          Boolean(order.returnRecord) &&
-          order.items.some(
-            (it) =>
-              (it.deliveredWeight ??
-                it.revisedWeight ??
-                it.producedWeight ??
-                it.requestedWeight) -
-                it.returnedWeight >
-              0.001
-          );
-        return (
-          (order.status === 'delivered' || isPartialRet) &&
-          order.driverDelivery?.financeRejected &&
-          !order.driverDelivery?.sentToFinance
-        );
-      }).length,
-    [orders]
-  );
+  // Persistent unresolved (تعیین تکلیف نشده) order counts per department across all dates.
+  // Counts stay visible next to each department's icon until the order is actually resolved.
+  const pendingCountsByDept = useMemo<Partial<Record<Department, number>>>(() => {
+    let sales = 0;
+    let in_person_sales = 0;
+    let management = 0;
+    let production = 0;
+    let finance = 0;
+    let shipping = 0;
+    let driver = 0;
 
-  // Count of in-person sales with Finance-rejected photos (for red In-Person Sales nav badge)
-  const rejectedInPersonDocsCount = useMemo(
-    () =>
-      orders.filter(
-        (order) =>
-          Boolean(order.isInPersonSale) &&
+    for (const order of orders) {
+      const isAwaitingShippingReturn =
+        order.status === 'returned' &&
+        order.returnRecord?.stage === 'awaiting_shipping_receive' &&
+        !(order.returnRecord?.confirmations.shipping.confirmed ?? false);
+
+      const isReturnVisibleToProdAndFinance =
+        order.status === 'returned' && !isAwaitingShippingReturn;
+
+      const netDeliveredWeight = order.items.reduce(
+        (sum, it) =>
+          sum +
+          Math.max(
+            0,
+            (it.deliveredWeight ??
+              it.revisedWeight ??
+              it.producedWeight ??
+              it.requestedWeight) - (it.returnedWeight ?? 0)
+          ),
+        0
+      );
+      const isPartialReturn =
+        order.status === 'returned' &&
+        Boolean(order.returnRecord) &&
+        netDeliveredWeight > 0.001;
+
+      if (order.isInPersonSale) {
+        // In-person sales needing photo retake
+        if (
           order.driverDelivery?.financeRejected &&
           !order.driverDelivery?.sentToFinance
-      ).length,
-    [orders]
-  );
+        ) {
+          in_person_sales += 1;
+        }
+        // In-person sales awaiting Finance verification
+        if (
+          order.driverDelivery?.sentToFinance &&
+          !order.driverDelivery?.financeVerified
+        ) {
+          finance += 1;
+        }
+        continue;
+      }
+
+      // 1. Sales Specialist: orders returned to sales awaiting edit & resubmission
+      if (order.status === 'returned_to_sales') {
+        sales += 1;
+      }
+
+      // 2. Management: orders awaiting credit approval
+      if (order.status === 'pending_management_approval') {
+        management += 1;
+      }
+
+      // 3. Production: orders in production OR returns awaiting Production confirmation
+      if (
+        order.status === 'in_production' ||
+        (isReturnVisibleToProdAndFinance &&
+          !(order.returnRecord?.confirmations.production.confirmed ?? false))
+      ) {
+        production += 1;
+      }
+
+      // 4. Finance: pending invoice approval, weight discrepancy, unconfirmed return,
+      //    pending driver delivery photos, or pending Snapp dispatch verification
+      const hasPendingDriverDocs =
+        !isAwaitingShippingReturn &&
+        Boolean(
+          order.driverDelivery?.sentToFinance &&
+            !order.driverDelivery?.financeVerified
+        );
+      const hasPendingSnapp =
+        !isAwaitingShippingReturn &&
+        Boolean(order.snappDelivery && !order.snappDelivery.financeVerified);
+      const hasUnconfirmedReturnInFinance =
+        isReturnVisibleToProdAndFinance &&
+        !(order.returnRecord?.confirmations.finance.confirmed ?? false);
+
+      if (
+        order.status === 'pending_finance_approval' ||
+        order.status === 'finance_discrepancy_review' ||
+        hasPendingDriverDocs ||
+        hasPendingSnapp ||
+        hasUnconfirmedReturnInFinance
+      ) {
+        finance += 1;
+      }
+
+      // 5. Shipping: orders ready for driver/Snapp assignment OR returns awaiting Shipping receipt/confirm
+      if (
+        order.status === 'pending_shipping' ||
+        (order.status === 'returned' &&
+          !(order.returnRecord?.confirmations.shipping.confirmed ?? false))
+      ) {
+        shipping += 1;
+      }
+
+      // 6. Company Drivers: handed-off orders (excluding Snapp) or partial returns
+      //    whose delivery documents haven't been sent to Finance yet (including Finance-rejected retakes)
+      if (
+        !order.snappDelivery &&
+        (order.status === 'delivered' || isPartialReturn) &&
+        !order.driverDelivery?.sentToFinance
+      ) {
+        driver += 1;
+      }
+    }
+
+    return {
+      sales,
+      in_person_sales,
+      management,
+      production,
+      finance,
+      shipping,
+      driver,
+    };
+  }, [orders]);
 
   const selectedOrder =
     selectedOrderId !== null
@@ -542,22 +632,12 @@ export default function App() {
     setActivePage('customers');
   };
 
-  const unreadCounts: Record<NotificationDepartment, number> = {
-    sales: unreadByDept.sales.length,
-    management: unreadByDept.management.length,
-    production: unreadByDept.production.length,
-    finance: unreadByDept.finance.length,
-    shipping: unreadByDept.shipping.length,
-  };
-
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-[#f2f4f7] text-slate-900">
       <Sidebar
         activePage={activePage}
         onSelectPage={handleSelectPage}
-        unreadCounts={unreadCounts}
-        rejectedDriverDocsCount={rejectedDriverDocsCount}
-        rejectedInPersonDocsCount={rejectedInPersonDocsCount}
+        pendingCounts={pendingCountsByDept}
         onRequestReset={() => setResetOpen(true)}
       />
 
