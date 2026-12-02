@@ -30,7 +30,8 @@ import {
   toPersianDigits,
 } from '../utils/jalaliCalendar';
 
-const STORAGE_KEY = 'order_workflow_ts_state_v4';
+const STORAGE_KEY = 'order_workflow_ts_state_v5';
+const LEGACY_STORAGE_KEY = 'order_workflow_ts_state_v4';
 
 interface PersistedState {
   orders: Order[];
@@ -88,17 +89,16 @@ function normalizeOrders(orders: Order[]): Order[] {
 
 function loadInitialState(): PersistedState {
   try {
+    if (localStorage.getItem(LEGACY_STORAGE_KEY)) {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       if (Array.isArray(parsed.orders) && parsed.unreadByDept) {
         const normalized = normalizeOrders(parsed.orders);
-        const hasAnyInPerson = normalized.some((o) => Boolean(o.isInPersonSale));
-        const seededInPerson = hasAnyInPerson
-          ? []
-          : INITIAL_ORDERS.filter((o) => Boolean(o.isInPersonSale));
         return {
-          orders: [...seededInPerson, ...normalized],
+          orders: normalized,
           unreadByDept: {
             sales: Array.isArray(parsed.unreadByDept.sales)
               ? parsed.unreadByDept.sales
