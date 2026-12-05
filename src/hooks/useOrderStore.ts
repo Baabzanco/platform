@@ -441,6 +441,14 @@ export function useOrderStore() {
     (orderId: string, source: ReturnToSalesSource, reason: string) => {
       const target = orders.find((o) => o.id === orderId);
       if (!target) return;
+      if (
+        source === 'shipping' &&
+        target.status !== 'pending_shipping' &&
+        target.status !== 'delivered' &&
+        target.status !== 'returned'
+      ) {
+        return;
+      }
 
       const sourceName = ALL_DEPARTMENT_LABELS[source];
       const now = Date.now();
@@ -563,11 +571,13 @@ export function useOrderStore() {
     [orders, pushToast, queueDeptNotification]
   );
 
-  // 5. Shipping: select driver
+  // 5. Shipping: select driver (only allowed after Finance approves order for Shipping)
   const setOrderDriver = useCallback((orderId: string, driverName: string) => {
     setOrders((prev) =>
       prev.map((order) =>
-        order.id === orderId ? { ...order, driverName } : order
+        order.id === orderId && order.status === 'pending_shipping'
+          ? { ...order, driverName }
+          : order
       )
     );
   }, []);
@@ -580,7 +590,7 @@ export function useOrderStore() {
       note: string
     ) => {
       const target = orders.find((o) => o.id === orderId);
-      if (!target) return;
+      if (!target || target.status !== 'pending_shipping') return;
 
       const changes: Array<{ productName: string; oldWeight: number; newWeight: number }> = [];
       const now = Date.now();
@@ -633,7 +643,7 @@ export function useOrderStore() {
   const submitDelivery = useCallback(
     (orderId: string, deliveredWeights: Record<string, number>) => {
       const target = orders.find((o) => o.id === orderId);
-      if (!target) return;
+      if (!target || target.status !== 'pending_shipping') return;
 
       const now = Date.now();
       setOrders((prev) =>
@@ -669,7 +679,7 @@ export function useOrderStore() {
   const submitSnappDelivery = useCallback(
     (orderId: string, input: SnappDeliveryInput) => {
       const target = orders.find((o) => o.id === orderId);
-      if (!target) return;
+      if (!target || target.status !== 'pending_shipping') return;
 
       const dispatchTime = input.dispatchTime.trim();
       const driverName = input.driverName.trim();

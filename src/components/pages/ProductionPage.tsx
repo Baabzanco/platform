@@ -11,6 +11,7 @@ import {
   Search,
   Undo2,
 } from 'lucide-react';
+import { InventoryItem } from '../../types/inventory';
 import { Order, OrderItem } from '../../types/order';
 import { AccessControlHelpers } from '../../types/permissions';
 import {
@@ -20,11 +21,22 @@ import {
 
 interface ProductionPageProps {
   orders: Order[];
+  inventoryItems: InventoryItem[];
   printingOrderId: string | null;
   access: AccessControlHelpers;
   onPrintAll: () => void;
   onSelectOrder: (orderId: string) => void;
   onOpenWeight: (order: Order, item: OrderItem) => void;
+}
+
+function normalizePersianProductName(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ');
 }
 
 type ProdTab = 'orders' | 'prep';
@@ -89,6 +101,7 @@ function getProductionSortRank(order: Order): number {
 
 export const ProductionPage: React.FC<ProductionPageProps> = ({
   orders,
+  inventoryItems,
   printingOrderId,
   onPrintAll,
   onSelectOrder,
@@ -98,6 +111,19 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProdFilter>('all');
   const [selectedPrepV2Product, setSelectedPrepV2Product] = useState<string | null>(null);
+
+  const outOfStockProductNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const inv of inventoryItems) {
+      if (inv.totalWeight <= 0) {
+        set.add(normalizePersianProductName(inv.name));
+      }
+    }
+    return set;
+  }, [inventoryItems]);
+
+  const isProductOutOfStock = (productName: string): boolean =>
+    outOfStockProductNames.has(normalizePersianProductName(productName));
 
   const productionVisibleOrders = useMemo(
     () => orders.filter((o) => o.status !== 'pending_management_approval'),
@@ -329,6 +355,9 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
               const rejected = order.status === 'rejected';
               const returned = isReturnVisibleToProd(order);
               const pendingReturnConfirm = isPendingReturnConfirmInProd(order);
+              const outOfStockItems = order.items.filter((it) =>
+                isProductOutOfStock(it.productName)
+              );
 
               const showOtherDivider =
                 priorityCount > 0 && index === priorityCount;
@@ -451,6 +480,18 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                               {order.deliverySlot}
                             </span>
                           </div>
+
+                          {outOfStockItems.length > 0 && (
+                            <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 text-xs font-bold text-red-700">
+                              <span
+                                aria-hidden="true"
+                                className="w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-red-200 shrink-0"
+                              />
+                              <span className="truncate max-w-[240px]">
+                                ناموجود در انبار ({outOfStockItems.length} قلم)
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         <div
@@ -484,19 +525,25 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {order.items.map((item) => (
-                            <tr key={item.id}>
-                              <td className="px-5 py-2 font-medium">{item.productName}</td>
-                              <td className="tabular-nums px-5 py-2">
-                                {formatWeight(item.requestedWeight)}
-                              </td>
-                              <td className="tabular-nums px-5 py-2">
-                                {item.producedWeight !== null
-                                  ? formatWeight(item.producedWeight)
-                                  : 'ثبت نشده'}
-                              </td>
-                            </tr>
-                          ))}
+                          {order.items.map((item) => {
+                            const outOfStock = isProductOutOfStock(item.productName);
+                            return (
+                              <tr key={item.id}>
+                                <td className="px-5 py-2 font-medium">
+                                  {item.productName}
+                                  {outOfStock ? ' (ناموجود در انبار)' : ''}
+                                </td>
+                                <td className="tabular-nums px-5 py-2">
+                                  {formatWeight(item.requestedWeight)}
+                                </td>
+                                <td className="tabular-nums px-5 py-2">
+                                  {item.producedWeight !== null
+                                    ? formatWeight(item.producedWeight)
+                                    : 'ثبت نشده'}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -540,14 +587,19 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                   ).length;
                   const isComplete = totalCount > 0 && weighedCount === totalCount;
                   const isSelected = activePrepV2Row?.productName === row.productName;
+                  const outOfStock = isProductOutOfStock(row.productName);
 
                   const tabStyle = isComplete
                     ? isSelected
                       ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
                       : 'bg-emerald-50 border-emerald-400 text-emerald-900 hover:bg-emerald-100/80'
-                    : isSelected
-                      ? 'bg-[#0f5864] border-[#0f5864] text-white shadow-xs'
-                      : 'bg-white border-slate-200 text-slate-800 hover:border-[#0f5864]/60 hover:bg-slate-50';
+                    : outOfStock
+                      ? isSelected
+                        ? 'bg-red-600 border-red-700 text-white shadow-xs'
+                        : 'bg-red-50/75 border-red-300 text-red-900 hover:bg-red-50 hover:border-red-400'
+                      : isSelected
+                        ? 'bg-[#0f5864] border-[#0f5864] text-white shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-800 hover:border-[#0f5864]/60 hover:bg-slate-50';
 
                   return (
                     <button
@@ -555,9 +607,24 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                       type="button"
                       role="tab"
                       aria-selected={isSelected}
+                      title={
+                        outOfStock
+                          ? 'موجودی این کالا در انبار صفر است'
+                          : undefined
+                      }
                       onClick={() => setSelectedPrepV2Product(row.productName)}
                       className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs sm:text-[13px] font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] focus-visible:ring-offset-1 ${tabStyle}`}
                     >
+                      {outOfStock && (
+                        <span
+                          aria-label="ناموجود در انبار"
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            isSelected
+                              ? 'bg-white ring-2 ring-white/40'
+                              : 'bg-red-600 ring-2 ring-red-200'
+                          }`}
+                        />
+                      )}
                       {isComplete && (
                         <CheckCircle2
                           className={`w-4 h-4 shrink-0 ${
@@ -572,7 +639,9 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                             ? 'text-white/85'
                             : isComplete
                               ? 'text-emerald-700'
-                              : 'text-slate-500'
+                              : outOfStock
+                                ? 'text-red-700'
+                                : 'text-slate-500'
                         }`}
                       >
                         ({weighedCount}/{totalCount})
@@ -590,6 +659,9 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                 ).length;
                 const isActiveProductComplete =
                   totalCount > 0 && weighedCount === totalCount;
+                const isActiveOutOfStock = isProductOutOfStock(
+                  activePrepV2Row.productName
+                );
 
                 return (
                   <section
@@ -598,7 +670,9 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                     className={`bg-white rounded-xl border overflow-hidden transition-colors ${
                       isActiveProductComplete
                         ? 'border-emerald-400'
-                        : 'border-slate-200'
+                        : isActiveOutOfStock
+                          ? 'border-red-300'
+                          : 'border-slate-200'
                     }`}
                   >
                     {/* Active Product Header */}
@@ -606,10 +680,18 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                       className={`px-4 sm:px-5 py-3.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                         isActiveProductComplete
                           ? 'bg-emerald-50/80 border-emerald-200'
-                          : 'bg-slate-50 border-slate-200'
+                          : isActiveOutOfStock
+                            ? 'bg-red-50/65 border-red-200'
+                            : 'bg-slate-50 border-slate-200'
                       }`}
                     >
                       <div className="flex flex-wrap items-center gap-2">
+                        {isActiveOutOfStock && (
+                          <span
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-red-200 shrink-0"
+                          />
+                        )}
                         {isActiveProductComplete && (
                           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                         )}
@@ -617,16 +699,25 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                           className={`text-sm sm:text-base font-bold ${
                             isActiveProductComplete
                               ? 'text-emerald-950'
-                              : 'text-slate-900'
+                              : isActiveOutOfStock
+                                ? 'text-red-950'
+                                : 'text-slate-900'
                           }`}
                         >
                           {activePrepV2Row.productName}
                         </h2>
+                        {isActiveOutOfStock && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-bold">
+                            ناموجود در انبار
+                          </span>
+                        )}
                         <span
                           className={`text-xs font-medium ${
                             isActiveProductComplete
                               ? 'text-emerald-700'
-                              : 'text-slate-500'
+                              : isActiveOutOfStock
+                                ? 'text-red-800/80'
+                                : 'text-slate-500'
                           }`}
                         >
                           {isActiveProductComplete

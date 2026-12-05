@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronLeft,
   Clock,
+  Lock,
   MapPin,
   Package,
   Printer,
@@ -39,7 +40,16 @@ function isLocked(order: Order): boolean {
     order.status === 'pending_management_approval' ||
     order.status === 'in_production' ||
     order.status === 'pending_finance_approval' ||
-    order.status === 'finance_discrepancy_review'
+    order.status === 'finance_discrepancy_review' ||
+    order.status === 'returned_to_sales'
+  );
+}
+
+function canShippingActOnOrder(order: Order): boolean {
+  return (
+    order.status === 'pending_shipping' ||
+    order.status === 'delivered' ||
+    order.status === 'returned'
   );
 }
 
@@ -116,6 +126,9 @@ function getShippingStatusDisplay(order: Order): {
   }
   if (order.status === 'finance_discrepancy_review') {
     return { label: 'ارجاع به صدور فاکتور (مغایرت وزن)', className: 'text-amber-700' };
+  }
+  if (order.status === 'in_production') {
+    return { label: 'در حال تولید (در انتظار فاکتور)', className: 'text-slate-500' };
   }
   return { label: 'در انتظار تایید واحد صدور فاکتور', className: 'text-slate-500' };
 }
@@ -264,6 +277,7 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
             const delivered = order.status === 'delivered';
             const readyToShip = order.status === 'pending_shipping';
             const discrepancyReview = order.status === 'finance_discrepancy_review';
+            const canAct = canShippingActOnOrder(order);
             const statusDisplay = getShippingStatusDisplay(order);
             const totalEffectiveKg = order.items.reduce(
               (sum, i) => sum + getShippingWeight(i),
@@ -277,7 +291,7 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
             const cardStyle = pendingReturnConfirm
               ? 'border-2 border-red-500 bg-white shadow-md ring-2 ring-red-500/20'
               : returnedToSales
-                ? 'border border-amber-400 bg-amber-50/30'
+                ? 'border border-amber-300 bg-amber-50/30 hover:border-amber-400'
                 : rejected || returned
                   ? 'border border-red-300 bg-red-50/20'
                   : readyToShip
@@ -285,8 +299,8 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                     : delivered
                       ? 'border border-emerald-400 bg-emerald-50/20'
                       : discrepancyReview
-                        ? 'border border-amber-400 bg-amber-50/20'
-                        : 'border border-[#7a9cbf] bg-white hover:border-[#0f5864]';
+                        ? 'border border-amber-300 bg-amber-50/25 hover:border-amber-400'
+                        : 'border border-slate-200 bg-slate-50/55 hover:border-slate-300';
 
             return (
               <React.Fragment key={order.id}>
@@ -385,8 +399,13 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                         </div>
                       </div>
 
-                      <div className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-[#0f5864] shrink-0">
-                        <span>مشاهده و اقدام</span>
+                      <div
+                        className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-bold shrink-0 ${
+                          canAct ? 'text-[#0f5864]' : 'text-slate-500'
+                        }`}
+                      >
+                        {!canAct && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{canAct ? 'مشاهده و اقدام' : 'فقط مشاهده'}</span>
                         <ChevronLeft className="w-4 h-4" />
                       </div>
                     </div>
@@ -401,8 +420,13 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                         </span>
                       </div>
 
-                      <div className="sm:hidden no-print inline-flex items-center justify-end gap-1 text-xs font-bold text-[#0f5864] pt-1">
-                        <span>مشاهده و اقدام</span>
+                      <div
+                        className={`sm:hidden no-print inline-flex items-center justify-end gap-1 text-xs font-bold pt-1 ${
+                          canAct ? 'text-[#0f5864]' : 'text-slate-500'
+                        }`}
+                      >
+                        {!canAct && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{canAct ? 'مشاهده و اقدام' : 'فقط مشاهده'}</span>
                         <ChevronLeft className="w-4 h-4" />
                       </div>
                     </div>

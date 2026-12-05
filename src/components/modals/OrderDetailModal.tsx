@@ -32,6 +32,7 @@ import {
   DRIVERS,
   SNAPP_DRIVER_NAME,
 } from '../../data/initialOrders';
+import { InventoryItem } from '../../types/inventory';
 import {
   Order,
   OrderItem,
@@ -54,9 +55,20 @@ import { AudioRecordingPlayer } from '../AudioRecordingPlayer';
 import { CreditStandingTag } from '../CreditStandingTag';
 import { ReturnResolutionBox } from '../ReturnResolutionBox';
 
+function normalizePersianProductName(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
 interface OrderDetailModalProps {
   order: Order | null;
   department: 'sales' | 'management' | WorkflowDepartment;
+  inventoryItems?: InventoryItem[];
   access: AccessControlHelpers;
   disableEscape?: boolean;
   onClose: () => void;
@@ -98,6 +110,7 @@ function getCurrentTimeHHMM(): string {
 export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   order,
   department,
+  inventoryItems = [],
   access,
   disableEscape = false,
   onClose,
@@ -156,6 +169,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   }, [order, disableEscape, zoomedDoc, onClose]);
 
   if (!order) return null;
+
+  const outOfStockNames = new Set<string>();
+  for (const inv of inventoryItems) {
+    if (inv.totalWeight <= 0) {
+      outOfStockNames.add(normalizePersianProductName(inv.name));
+    }
+  }
+  const isProductOutOfStock = (productName: string): boolean =>
+    outOfStockNames.has(normalizePersianProductName(productName));
 
   const returnedToSales = order.status === 'returned_to_sales';
   const pendingManagement = order.status === 'pending_management_approval';
@@ -495,6 +517,19 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           </div>
         )}
 
+        {department === 'shipping' &&
+          (inProduction || readyForFinance || discrepancy) && (
+            <div className="px-4 sm:px-5 py-2.5 bg-slate-700 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0">
+              <span className="inline-flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                حالت فقط مشاهده — این سفارش هنوز توسط واحد صدور فاکتور تایید نشده است
+              </span>
+              <span className="opacity-90 font-medium">
+                {getStatusLabel(order.status)}
+              </span>
+            </div>
+          )}
+
         {/* Modal Header */}
         <div
           className={`px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0 ${
@@ -764,21 +799,44 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 <div className={`sm:hidden divide-y divide-slate-100 ${rejected ? 'opacity-60' : ''}`}>
                   {order.items.map((item) => {
                     const weighed = item.producedWeight !== null;
+                    const outOfStock = isProductOutOfStock(item.productName);
                     return (
                       <div
                         key={item.id}
                         className={`p-4 flex flex-col gap-3 transition-colors ${
-                          weighed ? 'bg-emerald-50/85' : ''
+                          weighed
+                            ? 'bg-emerald-50/85'
+                            : outOfStock
+                              ? 'bg-red-50/50 border-r-4 border-r-red-500'
+                              : ''
                         }`}
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div
-                              className={`text-sm font-bold ${
-                                weighed ? 'text-emerald-950' : 'text-slate-900'
-                              }`}
-                            >
-                              {item.productName}
+                            <div className="flex flex-wrap items-center gap-2">
+                              {outOfStock && (
+                                <span
+                                  aria-label="ناموجود در انبار"
+                                  title="موجودی این کالا در انبار صفر است"
+                                  className="w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-red-200 shrink-0"
+                                />
+                              )}
+                              <span
+                                className={`text-sm font-bold ${
+                                  weighed
+                                    ? 'text-emerald-950'
+                                    : outOfStock
+                                      ? 'text-red-950'
+                                      : 'text-slate-900'
+                                }`}
+                              >
+                                {item.productName}
+                              </span>
+                              {outOfStock && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold whitespace-nowrap">
+                                  ناموجود در انبار
+                                </span>
+                              )}
                             </div>
                             <div
                               className={`tabular-nums text-xs mt-1 ${
@@ -845,21 +903,42 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     <tbody className="divide-y divide-slate-100">
                       {order.items.map((item) => {
                         const weighed = item.producedWeight !== null;
+                        const outOfStock = isProductOutOfStock(item.productName);
                         return (
                           <tr
                             key={item.id}
                             className={`transition-colors ${
                               weighed
                                 ? 'bg-emerald-50/85 hover:bg-emerald-100/70'
-                                : 'hover:bg-slate-50/60'
+                                : outOfStock
+                                  ? 'bg-red-50/45 hover:bg-red-50/80'
+                                  : 'hover:bg-slate-50/60'
                             }`}
                           >
                             <td
                               className={`px-5 py-3 font-medium ${
-                                weighed ? 'text-emerald-950 font-semibold' : 'text-slate-900'
+                                !weighed && outOfStock
+                                  ? 'border-r-4 border-r-red-500 text-red-950 font-semibold'
+                                  : weighed
+                                    ? 'text-emerald-950 font-semibold'
+                                    : 'text-slate-900'
                               }`}
                             >
-                              {item.productName}
+                              <div className="inline-flex items-center gap-2 flex-wrap">
+                                {outOfStock && (
+                                  <span
+                                    aria-label="ناموجود در انبار"
+                                    title="موجودی این کالا در انبار صفر است"
+                                    className="w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-red-200 shrink-0"
+                                  />
+                                )}
+                                <span>{item.productName}</span>
+                                {outOfStock && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold whitespace-nowrap">
+                                    ناموجود در انبار
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td
                               className={`tabular-nums px-5 py-3 ${
@@ -1069,6 +1148,10 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 <div className={`sm:hidden divide-y divide-slate-100 ${rejected ? 'opacity-60' : ''}`}>
                   {order.items.map((item) => {
                     const effectiveWeight = getShippingWeight(item);
+                    const hasProducedWeight =
+                      item.deliveredWeight !== null ||
+                      item.revisedWeight !== null ||
+                      item.producedWeight !== null;
                     const showRevisionDiff =
                       item.deliveredWeight === null &&
                       item.revisedWeight !== null &&
@@ -1096,9 +1179,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                                 {formatWeight(item.revisedWeight!)}
                               </span>
                             </div>
-                          ) : (
+                          ) : hasProducedWeight ? (
                             <span className="text-sm font-bold text-slate-900">
                               {formatWeight(effectiveWeight)}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-400">
+                              در انتظار توزین تولید
                             </span>
                           )}
                         </div>
@@ -1120,6 +1207,10 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     <tbody className="divide-y divide-slate-100">
                       {order.items.map((item) => {
                         const effectiveWeight = getShippingWeight(item);
+                        const hasProducedWeight =
+                          item.deliveredWeight !== null ||
+                          item.revisedWeight !== null ||
+                          item.producedWeight !== null;
                         const showRevisionDiff =
                           item.deliveredWeight === null &&
                           item.revisedWeight !== null &&
@@ -1141,9 +1232,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                                     {formatWeight(item.revisedWeight!)}
                                   </span>
                                 </div>
-                              ) : (
+                              ) : hasProducedWeight ? (
                                 <span className="font-semibold text-slate-900">
                                   {formatWeight(effectiveWeight)}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-slate-400">
+                                  در انتظار توزین تولید
                                 </span>
                               )}
                             </td>
@@ -1822,11 +1917,18 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
         {department === 'shipping' && (
           <>
             {returnedToSales && (
-              <div className="px-4 sm:px-5 py-3.5 bg-amber-50 text-amber-900 border-t border-amber-200 text-xs sm:text-[13px] font-bold flex items-center gap-2 pb-modal-safe shrink-0">
-                <Undo2 className="w-4 h-4 shrink-0" />
-                <span>
-                  این سفارش به بخش کارشناس فروش برگشت داده شده و تا زمان اصلاح و ارسال مجدد در صف ارسال متوقف است.
+              <div className="px-4 sm:px-5 py-3.5 bg-amber-50 text-amber-900 border-t border-amber-200 text-xs sm:text-[13px] font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-modal-safe shrink-0">
+                <span className="inline-flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  فقط مشاهده — این سفارش به بخش کارشناس فروش برگشت داده شده و تا زمان اصلاح و تایید واحد صدور فاکتور امکان اقدام وجود ندارد.
                 </span>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl sm:rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  بستن
+                </button>
               </div>
             )}
 
@@ -1836,15 +1938,14 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   <Ban className="w-4 h-4 shrink-0" />
                   این سفارش توسط{' '}
                   {order.rejection ? DEPARTMENT_LABELS[order.rejection.source] : 'واحد مربوطه'}{' '}
-                  رد شده و ارسال آن لغو گردید.
+                  رد شده و ارسال آن لغو گردید (فقط مشاهده).
                 </span>
                 <button
                   type="button"
-                  onClick={() => onOpenReturnToSales(order, 'shipping')}
-                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-600 hover:text-white transition-colors whitespace-nowrap"
+                  onClick={onClose}
+                  className="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl sm:rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                  برگشت سفارش به فروش
+                  بستن
                 </button>
               </div>
             )}
@@ -1852,34 +1953,37 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             {discrepancy && (
               <div className="px-4 sm:px-5 py-3.5 bg-amber-50 text-amber-900 border-t border-amber-200 text-xs sm:text-[13px] font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-modal-safe shrink-0">
                 <span className="inline-flex items-center gap-2">
-                  <Clock className="w-4 h-4 shrink-0" />
-                  مغایرت وزن ثبت شد و سفارش جهت تایید مجدد به واحد صدور فاکتور ارجاع گردید.
+                  <Lock className="w-4 h-4 shrink-0" />
+                  فقط مشاهده — مغایرت وزن ثبت شده و تا زمان تایید مجدد توسط واحد صدور فاکتور امکان اقدام در بخش ارسال وجود ندارد.
                 </span>
                 <button
                   type="button"
-                  onClick={() => onOpenReturnToSales(order, 'shipping')}
-                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-md text-xs font-bold bg-white text-amber-900 border border-amber-400 hover:bg-amber-600 hover:text-white transition-colors whitespace-nowrap"
+                  onClick={onClose}
+                  className="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl sm:rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                  برگشت سفارش به فروش
+                  بستن
                 </button>
               </div>
             )}
 
-            {(order.status === 'in_production' ||
+            {(order.status === 'pending_management_approval' ||
+              order.status === 'in_production' ||
               order.status === 'pending_finance_approval') && (
-              <div className="px-4 sm:px-5 py-3.5 bg-amber-50/90 text-amber-900 border-t border-amber-200 text-xs sm:text-[13px] font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-modal-safe shrink-0">
+              <div className="px-4 sm:px-5 py-3.5 bg-slate-100 text-slate-800 border-t border-slate-200 text-xs sm:text-[13px] font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-modal-safe shrink-0">
                 <span className="inline-flex items-center gap-2">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  این سفارش در انتظار تایید نهایی توسط واحد صدور فاکتور است. پس از تایید، امکان تخصیص راننده فراهم می‌شود.
+                  <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                  {order.status === 'pending_management_approval'
+                    ? 'فقط مشاهده — این سفارش در انتظار تایید مدیریت و سپس واحد صدور فاکتور است. تا زمان تایید صدور فاکتور امکان ثبت اقدام وجود ندارد.'
+                    : order.status === 'in_production'
+                      ? 'فقط مشاهده — این سفارش هنوز در بخش تولید است. پس از تکمیل تولید و تایید واحد صدور فاکتور، دکمه‌های اقدام بخش ارسال فعال می‌شوند.'
+                      : 'فقط مشاهده — این سفارش در انتظار تایید نهایی واحد صدور فاکتور است. پس از تایید، امکان تخصیص راننده و ثبت اقدام فعال می‌شود.'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => onOpenReturnToSales(order, 'shipping')}
-                  className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-md text-xs font-bold bg-white text-amber-900 border border-amber-400 hover:bg-amber-600 hover:text-white transition-colors whitespace-nowrap shrink-0"
+                  onClick={onClose}
+                  className="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl sm:rounded-md hover:bg-slate-200/70 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                  برگشت سفارش به فروش
+                  بستن
                 </button>
               </div>
             )}

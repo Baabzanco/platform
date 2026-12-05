@@ -706,6 +706,7 @@ export default function App() {
           {activePage === 'production' && (
             <ProductionPage
               orders={standardDayOrders}
+              inventoryItems={inventoryItems}
               printingOrderId={printingOrderId}
               access={FULL_ACCESS}
               onPrintAll={handlePrintAll}
@@ -916,6 +917,7 @@ export default function App() {
                 ? 'management'
                 : activeWorkflowDept!
           }
+          inventoryItems={inventoryItems}
           access={FULL_ACCESS}
           disableEscape={hasSubModalOpen}
           onClose={() => setSelectedOrderId(null)}
