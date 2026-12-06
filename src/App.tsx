@@ -47,6 +47,7 @@ import { useInventoryStore } from './hooks/useInventoryStore';
 import { useOrderStore } from './hooks/useOrderStore';
 import { useProductPhotosStore } from './hooks/useProductPhotosStore';
 import { useTrainingVideosStore } from './hooks/useTrainingVideosStore';
+import { CustomerRecord } from './types/customer';
 import {
   Department,
   Order,
@@ -206,7 +207,8 @@ export default function App() {
   const [invoiceModalState, setInvoiceModalState] = useState<{
     open: boolean;
     editingOrder: Order | null;
-  }>({ open: false, editingOrder: null });
+    preselectedCustomer?: CustomerRecord | null;
+  }>({ open: false, editingOrder: null, preselectedCustomer: null });
   const [inPersonSaleModalOpen, setInPersonSaleModalOpen] = useState(false);
   const [returnToSalesTarget, setReturnToSalesTarget] = useState<{
     order: Order;
@@ -874,6 +876,13 @@ export default function App() {
                 onAddEvent={addEvent}
                 onAddCallLog={addCallLog}
                 onSendSms={sendSmsBulk}
+                onOpenNewInvoice={(cust) =>
+                  setInvoiceModalState({
+                    open: true,
+                    editingOrder: null,
+                    preselectedCustomer: cust,
+                  })
+                }
                 onNotify={pushToast}
               />
             ) : (
@@ -1140,14 +1149,34 @@ export default function App() {
       <NewInvoiceModal
         open={invoiceModalState.open}
         editingOrder={invoiceModalState.editingOrder}
+        preselectedCustomer={invoiceModalState.preselectedCustomer ?? null}
         defaultDateKey={selectedDateKey}
         weekDays={weekDays}
         customers={customers}
         inventoryItems={inventoryItems}
         onNotify={pushToast}
-        onClose={() => setInvoiceModalState({ open: false, editingOrder: null })}
+        onClose={() =>
+          setInvoiceModalState({
+            open: false,
+            editingOrder: null,
+            preselectedCustomer: null,
+          })
+        }
         onCreateOrder={(input) => {
           createOrder(input);
+          if (input.customerId) {
+            const totalWeight = input.items.reduce(
+              (sum, it) => sum + it.requestedWeight,
+              0
+            );
+            addEvent(input.customerId, {
+              title: `ثبت پیش‌فاکتور / سفارش جدید (${input.items.length} قلم · ${totalWeight} کیلو)`,
+              description:
+                input.notes.trim() ||
+                'سفارش جدید از طریق پروفایل طرف حساب ثبت و وارد فرآیند فروش شد.',
+              type: 'financial',
+            });
+          }
           if (input.deliveryDate !== selectedDateKey) {
             setSelectedDateKey(input.deliveryDate);
           }
@@ -1198,7 +1227,11 @@ export default function App() {
         onConfirm={() => {
           setSelectedOrderId(null);
           setSelectedCustomerId(null);
-          setInvoiceModalState({ open: false, editingOrder: null });
+          setInvoiceModalState({
+            open: false,
+            editingOrder: null,
+            preselectedCustomer: null,
+          });
           setInPersonSaleModalOpen(false);
           setReturnToSalesTarget(null);
           setDriverReturnOrder(null);

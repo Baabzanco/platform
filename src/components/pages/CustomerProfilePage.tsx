@@ -82,6 +82,7 @@ interface CustomerProfilePageProps {
     call: Omit<CustomerCallItem, 'id' | 'date' | 'repName'>
   ) => void;
   onSendSms: (customerIds: string[], text: string) => void;
+  onOpenNewInvoice?: (customer: CustomerRecord) => void;
   onNotify: (
     title: string,
     message: string,
@@ -116,6 +117,7 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
   onAddEvent,
   onAddCallLog,
   onSendSms,
+  onOpenNewInvoice,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<CustomerProfileTab>('basic');
@@ -753,7 +755,13 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
 
           <button
             type="button"
-            onClick={() => setProformaModalOpen(true)}
+            onClick={() => {
+              if (onOpenNewInvoice) {
+                onOpenNewInvoice(customer);
+              } else {
+                setProformaModalOpen(true);
+              }
+            }}
             className={`min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${tierStyle.headerActionBtnClass}`}
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />

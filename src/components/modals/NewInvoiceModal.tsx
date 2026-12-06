@@ -349,6 +349,7 @@ interface InvoiceDraftRow {
 interface NewInvoiceModalProps {
   open: boolean;
   editingOrder: Order | null;
+  preselectedCustomer?: CustomerRecord | null;
   defaultDateKey: string;
   weekDays: CalendarDayInfo[];
   customers: CustomerRecord[];
@@ -362,6 +363,7 @@ interface NewInvoiceModalProps {
 export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   open,
   editingOrder,
+  preselectedCustomer = null,
   defaultDateKey,
   weekDays,
   customers,
@@ -458,6 +460,27 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       );
       setZeroStockAcknowledged(false);
       setError('');
+    } else if (preselectedCustomer) {
+      const fullLabel = preselectedCustomer.managerName
+        ? `${preselectedCustomer.name} / ${preselectedCustomer.managerName}`
+        : preselectedCustomer.name;
+      const primaryPhone = preselectedCustomer.contacts[0]?.phone ?? '';
+      setSelectedCustomerId(preselectedCustomer.id);
+      setCustomerName(fullLabel);
+      setCustomerPhone(primaryPhone);
+      setCustomerStanding(preselectedCustomer.standing);
+      setCustomerStandingLabel(preselectedCustomer.financialStatusLabel);
+      setDistrict(
+        preselectedCustomer.mainBranch || preselectedCustomer.city || 'تهران'
+      );
+      setAddress(preselectedCustomer.address || '');
+      setDeliveryDate(defaultDateKey);
+      setDeliverySlot(DELIVERY_SLOTS[2]);
+      setNotes('');
+      setRows([]);
+      setCatalogPickerOpen(false);
+      setZeroStockAcknowledged(false);
+      setError('');
     } else {
       setSelectedCustomerId('');
       setCustomerName('');
@@ -475,7 +498,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       setError('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editingOrder, defaultDateKey]);
+  }, [open, editingOrder, preselectedCustomer, defaultDateKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -1389,6 +1412,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
         inventoryItems={inventoryItems}
         existingRows={rows}
         onAddProduct={handleAddFromCatalog}
+        onRemoveRow={handleRemoveRow}
         onClose={() => setCatalogPickerOpen(false)}
       />
     </div>
