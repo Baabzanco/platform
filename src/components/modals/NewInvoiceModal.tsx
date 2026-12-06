@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Send,
+  ShoppingCart,
   Trash2,
   Undo2,
   UserCheck,
@@ -24,6 +25,10 @@ import { CreateOrderInput, Order, ToastType } from '../../types/order';
 import { playWarningBeep } from '../../utils/audioSynth';
 import { formatRial, formatWeight } from '../../utils/formatters';
 import { CalendarDayInfo, toPersianDigits } from '../../utils/jalaliCalendar';
+import {
+  CatalogPickerAddPayload,
+  ProductCatalogPickerModal,
+} from './ProductCatalogPickerModal';
 
 const STANDING_OPTIONS: Array<{
   id: CustomerStandingTier;
@@ -378,6 +383,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   const [deliverySlot, setDeliverySlot] = useState(DELIVERY_SLOTS[2]);
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState<InvoiceDraftRow[]>([]);
+  const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
   const [zeroStockAcknowledged, setZeroStockAcknowledged] = useState(false);
   const [error, setError] = useState('');
 
@@ -463,7 +469,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       setDeliveryDate(defaultDateKey);
       setDeliverySlot(DELIVERY_SLOTS[2]);
       setNotes('');
-      setRows([makeEmptyRow(0)]);
+      setRows([]);
+      setCatalogPickerOpen(false);
       setZeroStockAcknowledged(false);
       setError('');
     }
@@ -473,11 +480,13 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented && !catalogPickerOpen) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, catalogPickerOpen]);
 
   const selectedCustomerRecord = useMemo(
     () => customers.find((c) => c.id === selectedCustomerId) ?? null,
@@ -618,10 +627,58 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     setRows((prev) => [...prev, makeEmptyRow(prev.length)]);
   };
 
+  const handleAddFromCatalog = (payload: CatalogPickerAddPayload) => {
+    setError('');
+    setRows((prev) => {
+      const normalizedTarget = normalizePersian(payload.productName);
+      const matchIndex = prev.findIndex(
+        (r) =>
+          normalizePersian(r.productName) === normalizedTarget &&
+          Math.round(parseFloat(r.unitPrice)) === payload.unitPrice
+      );
+
+      if (matchIndex >= 0) {
+        return prev.map((row, idx) => {
+          if (idx !== matchIndex) return row;
+          const prevWeight = parseFloat(row.requestedWeight);
+          const mergedWeight = Number(
+            ((Number.isFinite(prevWeight) ? prevWeight : 0) + payload.requestedWeight).toFixed(2)
+          );
+          return {
+            ...row,
+            requestedWeight: String(mergedWeight),
+          };
+        });
+      }
+
+      return [
+        ...prev,
+        {
+          rowId: `cat-row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          productName: payload.productName,
+          requestedWeight: String(payload.requestedWeight),
+          unitPrice: String(payload.unitPrice),
+        },
+      ];
+    });
+
+    const matchedInv =
+      payload.inventoryItem ??
+      inventoryByNormalizedName.get(normalizePersian(payload.productName));
+
+    if (matchedInv && matchedInv.totalWeight <= 0) {
+      playWarningBeep();
+      onNotify?.(
+        `هشدار عدم موجودی: ${matchedInv.name}`,
+        'موجودی این کالا صفر است. لطفاً به مشتری اعلام شود که تامین این کالا تضمینی نیست و ممکن است سفارش به دلیل عدم موجودی کنسل شود.',
+        'آلارم موجودی انبار',
+        'danger'
+      );
+    }
+  };
+
   const handleRemoveRow = (rowId: string) => {
-    setRows((prev) =>
-      prev.length > 1 ? prev.filter((r) => r.rowId !== rowId) : prev
-    );
+    setRows((prev) => prev.filter((r) => r.rowId !== rowId));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1029,20 +1086,48 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
 
           {/* Invoice Product Items */}
           <div className="pt-4 border-t border-slate-200 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-slate-800">
                 اقلام فاکتور ({toPersianDigits(rows.length)} ردیف)
               </h3>
-              <button
-                type="button"
-                onClick={handleAddRow}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#0f5864]/10 text-[#0f5864] hover:bg-[#0f5864] hover:text-white transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                افزودن ردیف کالا
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCatalogPickerOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#0f5864] text-white hover:bg-[#0b434d] transition-colors whitespace-nowrap"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                  <span>انتخاب از لیست کامل محصولات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>ردیف دستی</span>
+                </button>
+              </div>
             </div>
 
+            {rows.length === 0 ? (
+              <div className="p-6 rounded-xl border border-dashed border-[#0f5864]/35 bg-[#0f5864]/[0.03] text-center space-y-3">
+                <p className="text-xs sm:text-[13px] font-semibold text-slate-700">
+                  هنوز محصولی به این سفارش اضافه نشده است.
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  لیست کامل محصولات تازه و منجمد را باز کنید، وزن و قیمت فروش هر کالا را وارد کرده و به سفارش اضافه نمایید.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCatalogPickerOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0f5864] hover:bg-[#0b434d] text-white text-xs font-bold transition-colors"
+                >
+                  <ShoppingCart className="w-4 h-4 shrink-0" />
+                  <span>باز کردن لیست کامل محصولات (تازه و منجمد)</span>
+                </button>
+              </div>
+            ) : (
             <div className="space-y-2.5">
               {rows.map((row, idx) => {
                 const w = parseFloat(row.requestedWeight);
@@ -1141,11 +1226,10 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                       <div className="sm:col-span-1 flex justify-end">
                         <button
                           type="button"
-                          disabled={rows.length <= 1}
                           onClick={() => handleRemoveRow(row.rowId)}
                           title="حذف ردیف"
                           aria-label="حذف ردیف"
-                          className="w-10 h-10 rounded-lg flex items-center justify-center text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                          className="w-10 h-10 rounded-lg flex items-center justify-center text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1195,6 +1279,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                 );
               })}
             </div>
+            )}
 
             {/* Aggregate Zero-Stock Customer Disclosure Acknowledgement */}
             {hasZeroStockItems && (
@@ -1297,6 +1382,15 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Full Product Catalog Picker Popup (Fresh / Frozen Tabs) */}
+      <ProductCatalogPickerModal
+        open={catalogPickerOpen}
+        inventoryItems={inventoryItems}
+        existingRows={rows}
+        onAddProduct={handleAddFromCatalog}
+        onClose={() => setCatalogPickerOpen(false)}
+      />
     </div>
   );
 };

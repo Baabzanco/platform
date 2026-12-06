@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { DailyCalendarBar, DayBadgeMetrics } from './components/DailyCalendarBar';
+import { OnlineBoardSidebar } from './components/OnlineBoardSidebar';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { DriverOrderModal } from './components/modals/DriverOrderModal';
@@ -908,6 +909,13 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* Left-Side Collapsible Online Board Sidebar */}
+      <OnlineBoardSidebar
+        items={inventoryItems}
+        announcements={inventoryAnnouncements}
+        onDismissAnnouncement={dismissInventoryAnnouncement}
+      />
 
       {/* Toasts */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
