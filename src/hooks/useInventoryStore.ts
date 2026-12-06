@@ -11,13 +11,77 @@ import { formatTimeStamp } from '../utils/formatters';
 const INVENTORY_STORAGE_KEY = 'inventory_items_state_v1';
 const ANNOUNCEMENTS_STORAGE_KEY = 'inventory_announcements_v1';
 
+function buildFrozenVariantItem(
+  parent: InventoryItem,
+  ts: string,
+  actor = 'امیر مرادصالح'
+): InventoryItem {
+  const frozenGroup = parent.group.includes('تازه')
+    ? parent.group.replace('تازه', 'منجمد')
+    : `منجمد/ ${parent.group}`;
+
+  return {
+    id: `${parent.id}-frozen`,
+    group: frozenGroup,
+    categories: [...parent.categories],
+    name: `${parent.name} منجمد`,
+    price: parent.price,
+    commission: parent.commission,
+    totalWeight: 0,
+    salesPriority: 0,
+    salesPriorityLevel: null,
+    emergencySale: null,
+    hasFrozen: false,
+    isFrozenVariant: true,
+    parentItemId: parent.id,
+    updatedAt: ts,
+    history: [
+      {
+        id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'edit',
+        timestamp: ts,
+        actor,
+        previousWeight: 0,
+        newWeight: 0,
+        deltaWeight: 0,
+        note: `ایجاد محصول منجمد از «${parent.name}»`,
+      },
+    ],
+  };
+}
+
+function reconcileFrozenVariants(list: InventoryItem[]): InventoryItem[] {
+  const existingIds = new Set(list.map((i) => i.id));
+  const existingParentIds = new Set(
+    list.filter((i) => i.isFrozenVariant && i.parentItemId).map((i) => i.parentItemId!)
+  );
+  const result: InventoryItem[] = [];
+  const ts = formatTimeStamp();
+
+  for (const item of list) {
+    result.push(item);
+    if (
+      item.hasFrozen &&
+      !item.isFrozenVariant &&
+      !existingParentIds.has(item.id) &&
+      !existingIds.has(`${item.id}-frozen`)
+    ) {
+      const frozenItem = buildFrozenVariantItem(item, item.updatedAt ?? ts);
+      existingIds.add(frozenItem.id);
+      existingParentIds.add(item.id);
+      result.push(frozenItem);
+    }
+  }
+  return result;
+}
+
 function loadInventory(): InventoryItem[] {
   try {
     const raw = localStorage.getItem(INVENTORY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as InventoryItem[];
+        return reconcileFrozenVariants(parsed as InventoryItem[]);
       }
     }
   } catch {
@@ -83,81 +147,102 @@ export function useInventoryStore() {
   const updateItemInline = useCallback(
     (itemId: string, patch: InlineInventoryUpdateInput, actor = 'امیر مرادصالح') => {
       const ts = formatTimeStamp();
-      setItems((prev) =>
-        prev.map((item) => {
-          if (item.id !== itemId) return item;
-          const nextName =
-            patch.name !== undefined && patch.name.trim() !== ''
-              ? patch.name.trim()
-              : item.name;
-          const nextGroup =
-            patch.group !== undefined && patch.group.trim() !== ''
-              ? patch.group.trim()
-              : item.group;
-          const nextPrice =
-            patch.price !== undefined && Number.isFinite(patch.price) && patch.price >= 0
-              ? Math.round(patch.price)
-              : item.price;
-          const nextCommission =
-            patch.commission !== undefined &&
-            Number.isFinite(patch.commission) &&
-            patch.commission >= 0
-              ? Math.round(patch.commission)
-              : item.commission;
-          const nextWeight =
-            patch.totalWeight !== undefined &&
-            Number.isFinite(patch.totalWeight) &&
-            patch.totalWeight >= 0
-              ? Number(patch.totalWeight.toFixed(2))
-              : item.totalWeight;
-          const nextPriority =
-            patch.salesPriority !== undefined &&
-            Number.isFinite(patch.salesPriority) &&
-            patch.salesPriority >= 0
-              ? Number(patch.salesPriority.toFixed(2))
-              : item.salesPriority;
+      setItems((prev) => {
+        const target = prev.find((i) => i.id === itemId);
+        if (!target) return prev;
+        const oldName = target.name;
+        const nextNameForSync =
+          patch.name !== undefined && patch.name.trim() !== ''
+            ? patch.name.trim()
+            : target.name;
 
-          const changes: string[] = [];
-          if (nextName !== item.name) changes.push('نام محصول');
-          if (nextGroup !== item.group) changes.push('گروه محصول');
-          if (nextPrice !== item.price) changes.push('قیمت');
-          if (nextCommission !== item.commission) changes.push('کمیسیون');
-          if (nextWeight !== item.totalWeight) changes.push('وزن کل');
-          if (nextPriority !== item.salesPriority) changes.push('اولویت فروش');
+        return prev.map((item) => {
+          if (item.id === itemId) {
+            const nextName = nextNameForSync;
+            const nextGroup =
+              patch.group !== undefined && patch.group.trim() !== ''
+                ? patch.group.trim()
+                : item.group;
+            const nextPrice =
+              patch.price !== undefined && Number.isFinite(patch.price) && patch.price >= 0
+                ? Math.round(patch.price)
+                : item.price;
+            const nextCommission =
+              patch.commission !== undefined &&
+              Number.isFinite(patch.commission) &&
+              patch.commission >= 0
+                ? Math.round(patch.commission)
+                : item.commission;
+            const nextWeight =
+              patch.totalWeight !== undefined &&
+              Number.isFinite(patch.totalWeight) &&
+              patch.totalWeight >= 0
+                ? Number(patch.totalWeight.toFixed(2))
+                : item.totalWeight;
+            const nextPriority =
+              patch.salesPriority !== undefined &&
+              Number.isFinite(patch.salesPriority) &&
+              patch.salesPriority >= 0
+                ? Number(patch.salesPriority.toFixed(2))
+                : item.salesPriority;
 
-          if (changes.length === 0) return item;
+            const changes: string[] = [];
+            if (nextName !== item.name) changes.push('نام محصول');
+            if (nextGroup !== item.group) changes.push('گروه محصول');
+            if (nextPrice !== item.price) changes.push('قیمت');
+            if (nextCommission !== item.commission) changes.push('کمیسیون');
+            if (nextWeight !== item.totalWeight) changes.push('وزن کل');
+            if (nextPriority !== item.salesPriority) changes.push('اولویت فروش');
 
-          return {
-            ...item,
-            name: nextName,
-            group: nextGroup,
-            price: nextPrice,
-            commission: nextCommission,
-            totalWeight: nextWeight,
-            salesPriority: nextPriority,
-            updatedAt: ts,
-            history: [
-              {
-                id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                type: 'edit',
-                timestamp: ts,
-                actor,
-                previousWeight:
-                  nextWeight !== item.totalWeight ? item.totalWeight : undefined,
-                newWeight: nextWeight !== item.totalWeight ? nextWeight : undefined,
-                deltaWeight:
-                  nextWeight !== item.totalWeight
-                    ? Number((nextWeight - item.totalWeight).toFixed(2))
-                    : undefined,
-                previousPrice: item.price,
-                newPrice: nextPrice,
-                note: `ویرایش کالا (${changes.join('، ')})`,
-              },
-              ...item.history,
-            ],
-          };
-        })
-      );
+            if (changes.length === 0) return item;
+
+            return {
+              ...item,
+              name: nextName,
+              group: nextGroup,
+              price: nextPrice,
+              commission: nextCommission,
+              totalWeight: nextWeight,
+              salesPriority: nextPriority,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'edit',
+                  timestamp: ts,
+                  actor,
+                  previousWeight:
+                    nextWeight !== item.totalWeight ? item.totalWeight : undefined,
+                  newWeight: nextWeight !== item.totalWeight ? nextWeight : undefined,
+                  deltaWeight:
+                    nextWeight !== item.totalWeight
+                      ? Number((nextWeight - item.totalWeight).toFixed(2))
+                      : undefined,
+                  previousPrice: item.price,
+                  newPrice: nextPrice,
+                  note: `ویرایش کالا (${changes.join('، ')})`,
+                },
+                ...item.history,
+              ],
+            };
+          }
+
+          if (
+            item.isFrozenVariant &&
+            item.parentItemId === itemId &&
+            nextNameForSync !== oldName &&
+            item.name === `${oldName} منجمد`
+          ) {
+            return {
+              ...item,
+              name: `${nextNameForSync} منجمد`,
+              updatedAt: ts,
+            };
+          }
+
+          return item;
+        });
+      });
     },
     []
   );
@@ -229,29 +314,188 @@ export function useInventoryStore() {
   const toggleItemFrozen = useCallback(
     (itemId: string, hasFrozen: boolean, actor = 'امیر مرادصالح') => {
       const ts = formatTimeStamp();
-      setItems((prev) =>
-        prev.map((item) => {
-          if (item.id !== itemId) return item;
-          if (Boolean(item.hasFrozen) === hasFrozen) return item;
-          return {
-            ...item,
-            hasFrozen,
-            updatedAt: ts,
-            history: [
-              {
-                id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                type: 'edit',
-                timestamp: ts,
-                actor,
-                note: hasFrozen
-                  ? 'فعال‌سازی وضعیت منجمد (این کالا نوع منجمد هم دارد)'
-                  : 'غیرفعال‌سازی وضعیت منجمد (فقط تازه)',
-              },
-              ...item.history,
-            ],
-          };
-        })
-      );
+      setItems((prev) => {
+        const target = prev.find((i) => i.id === itemId);
+        if (!target || target.isFrozenVariant) return prev;
+
+        const frozenSibling = prev.find(
+          (i) => i.parentItemId === itemId || i.id === `${itemId}-frozen`
+        );
+
+        if (hasFrozen) {
+          if (Boolean(target.hasFrozen) && frozenSibling) return prev;
+          const nextList: InventoryItem[] = [];
+          for (const item of prev) {
+            if (item.id !== itemId) {
+              nextList.push(item);
+              continue;
+            }
+            const updatedParent: InventoryItem = {
+              ...item,
+              hasFrozen: true,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'edit',
+                  timestamp: ts,
+                  actor,
+                  note: `فعال‌سازی وضعیت منجمد و ایجاد محصول «${item.name} منجمد»`,
+                },
+                ...item.history,
+              ],
+            };
+            nextList.push(updatedParent);
+            if (!frozenSibling) {
+              nextList.push(buildFrozenVariantItem(updatedParent, ts, actor));
+            }
+          }
+          return nextList;
+        }
+
+        // Turning off frozen: protect existing frozen stock (> 0 kg)
+        if (frozenSibling && frozenSibling.totalWeight > 0) {
+          return prev;
+        }
+
+        return prev
+          .filter(
+            (item) =>
+              !(item.isFrozenVariant && (item.parentItemId === itemId || item.id === `${itemId}-frozen`))
+          )
+          .map((item) => {
+            if (item.id !== itemId) return item;
+            return {
+              ...item,
+              hasFrozen: false,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'edit',
+                  timestamp: ts,
+                  actor,
+                  note: 'غیرفعال‌سازی وضعیت منجمد و حذف محصول منجمد بدون موجودی',
+                },
+                ...item.history,
+              ],
+            };
+          });
+      });
+    },
+    []
+  );
+
+  const convertFreshToFrozen = useCallback(
+    (
+      sourceItemId: string,
+      transferWeightKg: number,
+      note = '',
+      actor = 'امیر مرادصالح'
+    ) => {
+      if (!Number.isFinite(transferWeightKg) || transferWeightKg <= 0) return;
+      const ts = formatTimeStamp();
+      const cleanedTransfer = Number(transferWeightKg.toFixed(2));
+      const trimmedNote = note.trim();
+
+      setItems((prev) => {
+        const source = prev.find((i) => i.id === sourceItemId);
+        if (!source || source.isFrozenVariant) return prev;
+        if (cleanedTransfer > source.totalWeight + 0.0001) return prev;
+
+        const nextSourceWeight = Math.max(
+          0,
+          Number((source.totalWeight - cleanedTransfer).toFixed(2))
+        );
+        const existingFrozen = prev.find(
+          (i) => i.parentItemId === sourceItemId || i.id === `${sourceItemId}-frozen`
+        );
+        const frozenId = existingFrozen?.id ?? `${sourceItemId}-frozen`;
+        const frozenName = existingFrozen?.name ?? `${source.name} منجمد`;
+
+        const nextList: InventoryItem[] = [];
+        for (const item of prev) {
+          if (item.id === sourceItemId) {
+            const updatedSource: InventoryItem = {
+              ...item,
+              hasFrozen: true,
+              totalWeight: nextSourceWeight,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'freeze_transfer',
+                  timestamp: ts,
+                  actor,
+                  previousWeight: item.totalWeight,
+                  newWeight: nextSourceWeight,
+                  deltaWeight: Number((-cleanedTransfer).toFixed(2)),
+                  note: trimmedNote
+                    ? `تبدیل ${cleanedTransfer} کیلو به «${frozenName}» — ${trimmedNote}`
+                    : `تبدیل ${cleanedTransfer} کیلو به «${frozenName}»`,
+                },
+                ...item.history,
+              ],
+            };
+            nextList.push(updatedSource);
+
+            if (!existingFrozen) {
+              const createdFrozen = buildFrozenVariantItem(updatedSource, ts, actor);
+              nextList.push({
+                ...createdFrozen,
+                totalWeight: cleanedTransfer,
+                history: [
+                  {
+                    id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    type: 'freeze_transfer',
+                    timestamp: ts,
+                    actor,
+                    previousWeight: 0,
+                    newWeight: cleanedTransfer,
+                    deltaWeight: cleanedTransfer,
+                    note: trimmedNote
+                      ? `دریافت ${cleanedTransfer} کیلو از تبدیل «${source.name}» به منجمد — ${trimmedNote}`
+                      : `دریافت ${cleanedTransfer} کیلو از تبدیل «${source.name}» به منجمد`,
+                  },
+                  ...createdFrozen.history,
+                ],
+              });
+            }
+            continue;
+          }
+
+          if (existingFrozen && item.id === frozenId) {
+            const nextFrozenWeight = Number(
+              (item.totalWeight + cleanedTransfer).toFixed(2)
+            );
+            nextList.push({
+              ...item,
+              totalWeight: nextFrozenWeight,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'freeze_transfer',
+                  timestamp: ts,
+                  actor,
+                  previousWeight: item.totalWeight,
+                  newWeight: nextFrozenWeight,
+                  deltaWeight: cleanedTransfer,
+                  note: trimmedNote
+                    ? `دریافت ${cleanedTransfer} کیلو از تبدیل «${source.name}» به منجمد — ${trimmedNote}`
+                    : `دریافت ${cleanedTransfer} کیلو از تبدیل «${source.name}» به منجمد`,
+                },
+                ...item.history,
+              ],
+            });
+            continue;
+          }
+
+          nextList.push(item);
+        }
+
+        return nextList;
+      });
     },
     []
   );
@@ -494,6 +738,7 @@ export function useInventoryStore() {
     chargeItemStock,
     calibrateItemStock,
     toggleItemFrozen,
+    convertFreshToFrozen,
     updateItemSalesPriority,
     updateItemEmergencySale,
     updateItemRestriction,

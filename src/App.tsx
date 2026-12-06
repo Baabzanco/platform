@@ -158,6 +158,7 @@ export default function App() {
     chargeItemStock: chargeInventoryStock,
     calibrateItemStock: calibrateInventoryStock,
     toggleItemFrozen: toggleInventoryItemFrozen,
+    convertFreshToFrozen,
     updateItemSalesPriority: updateInventorySalesPriority,
     updateItemEmergencySale: updateInventoryEmergencySale,
     zeroAllWarehouseStock,
@@ -726,6 +727,7 @@ export default function App() {
               onChargeStock={chargeInventoryStock}
               onCalibrateStock={calibrateInventoryStock}
               onToggleFrozen={toggleInventoryItemFrozen}
+              onConvertToFrozen={convertFreshToFrozen}
               onUpdateSalesPriority={updateInventorySalesPriority}
               onUpdateEmergencySale={updateInventoryEmergencySale}
               onZeroAllWarehouse={zeroAllWarehouseStock}

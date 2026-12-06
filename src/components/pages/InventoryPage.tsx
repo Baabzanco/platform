@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Banknote,
   Bell,
   Boxes,
@@ -41,6 +42,11 @@ interface InventoryPageProps {
   onChargeStock: (itemId: string, addWeightKg: number, note: string) => void;
   onCalibrateStock: (itemId: string, exactWeightKg: number, note: string) => void;
   onToggleFrozen: (itemId: string, hasFrozen: boolean) => void;
+  onConvertToFrozen: (
+    sourceItemId: string,
+    transferWeightKg: number,
+    note?: string
+  ) => void;
   onUpdateSalesPriority: (
     itemId: string,
     level: SalesPriorityLevel | null,
@@ -149,6 +155,8 @@ function getHistoryTypeLabel(type: InventoryHistoryEntry['type']): {
       return { label: 'اولویت فروش', textClass: 'text-amber-700' };
     case 'emergency_sale':
       return { label: 'فروش اورژانسی', textClass: 'text-rose-700' };
+    case 'freeze_transfer':
+      return { label: 'تبدیل به منجمد', textClass: 'text-sky-700' };
     case 'edit':
       return { label: 'ویرایش کالا', textClass: 'text-[#0f5864]' };
     case 'restriction':
@@ -165,6 +173,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   onChargeStock,
   onCalibrateStock,
   onToggleFrozen,
+  onConvertToFrozen,
   onUpdateSalesPriority,
   onUpdateEmergencySale,
   onZeroAllWarehouse,
@@ -187,6 +196,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [editItemId, setEditItemId] = useState<string | null>(null);
   const [priorityItemId, setPriorityItemId] = useState<string | null>(null);
   const [emergencyItemId, setEmergencyItemId] = useState<string | null>(null);
+  const [freezeTransferSourceId, setFreezeTransferSourceId] = useState<string | null>(
+    null
+  );
   const [chargeItemId, setChargeItemId] = useState<string | null>(null);
   const [calibrateItemId, setCalibrateItemId] = useState<string | null>(null);
   const [historyItemId, setHistoryItemId] = useState<string | null>(null);
@@ -210,6 +222,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [emergencySpecialPrice, setEmergencySpecialPrice] = useState('');
   const [emergencyNote, setEmergencyNote] = useState('');
   const [emergencyError, setEmergencyError] = useState('');
+
+  // Convert-to-Frozen Modal Form State
+  const [freezeTransferWeight, setFreezeTransferWeight] = useState('');
+  const [freezeTransferNote, setFreezeTransferNote] = useState('');
+  const [freezeTransferError, setFreezeTransferError] = useState('');
 
   // Charge / Calibrate / Announcement Modal Form States
   const [chargeAmount, setChargeAmount] = useState('25');
@@ -236,6 +253,21 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     () => items.find((i) => i.id === emergencyItemId) ?? null,
     [items, emergencyItemId]
   );
+  const activeFreezeSourceItem = useMemo(
+    () => items.find((i) => i.id === freezeTransferSourceId) ?? null,
+    [items, freezeTransferSourceId]
+  );
+  const activeFreezeTargetItem = useMemo(
+    () =>
+      activeFreezeSourceItem
+        ? items.find(
+            (i) =>
+              i.parentItemId === activeFreezeSourceItem.id ||
+              i.id === `${activeFreezeSourceItem.id}-frozen`
+          ) ?? null
+        : null,
+    [items, activeFreezeSourceItem]
+  );
   const activeChargeItem = useMemo(
     () => items.find((i) => i.id === chargeItemId) ?? null,
     [items, chargeItemId]
@@ -255,6 +287,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       editItemId !== null ||
       priorityItemId !== null ||
       emergencyItemId !== null ||
+      freezeTransferSourceId !== null ||
       chargeItemId !== null ||
       calibrateItemId !== null ||
       historyItemId !== null ||
@@ -267,6 +300,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         setEditItemId(null);
         setPriorityItemId(null);
         setEmergencyItemId(null);
+        setFreezeTransferSourceId(null);
         setChargeItemId(null);
         setCalibrateItemId(null);
         setHistoryItemId(null);
@@ -280,6 +314,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     editItemId,
     priorityItemId,
     emergencyItemId,
+    freezeTransferSourceId,
     chargeItemId,
     calibrateItemId,
     historyItemId,
@@ -295,7 +330,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     let emergencyCount = 0;
     let totalWarehouseKg = 0;
     for (const item of items) {
-      if (item.hasFrozen) frozenCount += 1;
+      if (item.isFrozenVariant) frozenCount += 1;
       if (item.salesPriorityLevel) priorityCount += 1;
       if (item.emergencySale?.active) emergencyCount += 1;
       if (item.totalWeight > 0) {
@@ -329,7 +364,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       if (stockFilter === 'in_stock' && item.totalWeight <= 0) return false;
       if (stockFilter === 'out_of_stock' && item.totalWeight > 0) return false;
-      if (stockFilter === 'frozen' && !item.hasFrozen) return false;
+      if (stockFilter === 'frozen' && !item.isFrozenVariant && !item.hasFrozen)
+        return false;
       if (stockFilter === 'priority' && !item.salesPriorityLevel) return false;
       if (stockFilter === 'emergency' && !item.emergencySale?.active) return false;
 
@@ -565,16 +601,80 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   };
 
   const handleToggleFrozenClick = (item: InventoryItem) => {
+    if (item.isFrozenVariant) return;
     const nextFrozen = !item.hasFrozen;
+    const frozenSibling = items.find(
+      (other) => other.parentItemId === item.id || other.id === `${item.id}-frozen`
+    );
+
+    if (!nextFrozen && frozenSibling && frozenSibling.totalWeight > 0) {
+      onNotify(
+        'امکان غیرفعال‌سازی وجود ندارد',
+        `محصول «${frozenSibling.name}» در حال حاضر ${formatKg(frozenSibling.totalWeight)} موجودی دارد. ابتدا موجودی آن را صفر یا کالیبره کنید.`,
+        'موجودی منجمد',
+        'warning'
+      );
+      return;
+    }
+
     onToggleFrozen(item.id, nextFrozen);
     onNotify(
-      nextFrozen ? 'نوع منجمد فعال شد' : 'نوع منجمد غیرفعال شد',
+      nextFrozen ? `محصول «${item.name} منجمد» ایجاد شد` : 'محصول منجمد حذف شد',
       nextFrozen
-        ? `کالای «${item.name}» به‌عنوان دارای نسخه منجمد مشخص شد.`
-        : `وضعیت منجمد کالای «${item.name}» غیرفعال شد (فقط تازه).`,
+        ? `کالای جدید «${item.name} منجمد» اضافه شد. اکنون می‌توانید با دکمه «تبدیل به منجمد» وزن را منتقل کنید.`
+        : `وضعیت منجمد «${item.name}» غیرفعال شد و کارت بدون موجودی آن حذف گردید.`,
       'موجودی اقلام',
-      'info'
+      nextFrozen ? 'success' : 'info'
     );
+  };
+
+  const openFreezeTransferModal = (sourceItem: InventoryItem) => {
+    setFreezeTransferSourceId(sourceItem.id);
+    setFreezeTransferWeight('');
+    setFreezeTransferNote('');
+    setFreezeTransferError('');
+  };
+
+  const handleConfirmFreezeTransfer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeFreezeSourceItem) return;
+    if (activeFreezeSourceItem.totalWeight <= 0) {
+      setFreezeTransferError(
+        `موجودی فعلی «${activeFreezeSourceItem.name}» صفر است و امکان تبدیل به منجمد وجود ندارد.`
+      );
+      return;
+    }
+    const qty = parseFlexibleNumber(freezeTransferWeight);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setFreezeTransferError('لطفاً یک عدد معتبر بزرگ‌تر از صفر وارد کنید.');
+      return;
+    }
+    if (qty > activeFreezeSourceItem.totalWeight + 0.0001) {
+      setFreezeTransferError(
+        `مقدار واردشده نمی‌تواند بیشتر از موجودی فعلی (${formatKg(activeFreezeSourceItem.totalWeight)}) باشد.`
+      );
+      return;
+    }
+
+    const frozenName =
+      activeFreezeTargetItem?.name ?? `${activeFreezeSourceItem.name} منجمد`;
+    const nextFreshWeight = Math.max(
+      0,
+      Number((activeFreezeSourceItem.totalWeight - qty).toFixed(2))
+    );
+    const nextFrozenWeight = Number(
+      ((activeFreezeTargetItem?.totalWeight ?? 0) + qty).toFixed(2)
+    );
+
+    setFreezeTransferError('');
+    onConvertToFrozen(activeFreezeSourceItem.id, qty, freezeTransferNote);
+    onNotify(
+      'تبدیل به منجمد ثبت شد',
+      `${formatKg(qty)} از «${activeFreezeSourceItem.name}» کسر شد (مانده: ${formatKg(nextFreshWeight)}) و به «${frozenName}» اضافه شد (موجودی: ${formatKg(nextFrozenWeight)}).`,
+      'تبدیل به منجمد',
+      'success'
+    );
+    setFreezeTransferSourceId(null);
   };
 
   const openAnnouncementModal = () => {
@@ -913,6 +1013,19 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 ? getPriorityStyle(item.salesPriorityLevel)
                 : null;
               const hasEmergencySale = Boolean(item.emergencySale?.active);
+              const isFrozenItem = Boolean(item.isFrozenVariant);
+              const frozenSibling =
+                !isFrozenItem && item.hasFrozen
+                  ? items.find(
+                      (other) =>
+                        other.parentItemId === item.id ||
+                        other.id === `${item.id}-frozen`
+                    ) ?? null
+                  : null;
+              const parentFreshItem =
+                isFrozenItem && item.parentItemId
+                  ? items.find((other) => other.id === item.parentItemId) ?? null
+                  : null;
 
               return (
                 <article
@@ -932,9 +1045,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                       ? 'bg-slate-50/70 border-[#0f5864]/55'
                       : hasEmergencySale
                         ? 'bg-white border-rose-300/90 hover:border-rose-400'
-                        : isZeroStock
-                          ? 'bg-white border-red-200 hover:border-red-300'
-                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/35'
+                        : isFrozenItem
+                          ? 'bg-sky-50/25 border-sky-200/90 hover:border-sky-300'
+                          : isZeroStock
+                            ? 'bg-white border-red-200 hover:border-red-300'
+                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/35'
                   }`}
                 >
                   {/* Card Top: Quiet Group Metadata + Product Name + Expand Chevron */}
@@ -944,14 +1059,28 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                         <span className="font-semibold text-slate-600">
                           {item.group}
                         </span>
-                        {item.hasFrozen && (
+                        {isFrozenItem && (
                           <>
                             <span aria-hidden="true" className="text-slate-300">
                               ·
                             </span>
                             <span className="font-bold text-sky-700 inline-flex items-center gap-1">
                               <Snowflake className="w-3 h-3 shrink-0" />
+                              محصول منجمد
+                            </span>
+                          </>
+                        )}
+                        {!isFrozenItem && item.hasFrozen && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">
+                              ·
+                            </span>
+                            <span className="font-bold text-sky-700 inline-flex items-center gap-1 tabular-nums">
+                              <Snowflake className="w-3 h-3 shrink-0" />
                               منجمد دارد
+                              {frozenSibling
+                                ? ` (${formatKg(frozenSibling.totalWeight)})`
+                                : ''}
                             </span>
                           </>
                         )}
@@ -1002,10 +1131,16 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                     </div>
 
                     <div className="min-w-0 border-r border-slate-200/80 pr-3">
-                      <div className="text-[11px] text-slate-500">وزن کل انبار</div>
+                      <div className="text-[11px] text-slate-500">
+                        {isFrozenItem ? 'وزن منجمد انبار' : 'وزن کل انبار'}
+                      </div>
                       <div
                         className={`text-xs sm:text-[13px] font-bold tabular-nums mt-0.5 truncate ${
-                          isZeroStock ? 'text-red-600' : 'text-slate-900'
+                          isZeroStock
+                            ? 'text-red-600'
+                            : isFrozenItem
+                              ? 'text-sky-800'
+                              : 'text-slate-900'
                         }`}
                       >
                         {formatKg(item.totalWeight)}
@@ -1093,6 +1228,30 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                     </button>
                   </div>
 
+                  {/* Quick Convert-to-Frozen Action Bar on Fresh Products with Frozen Enabled */}
+                  {!isFrozenItem && item.hasFrozen && (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openFreezeTransferModal(item);
+                        }}
+                        className="w-full h-9 px-3 rounded-lg border border-sky-200 bg-sky-50/80 hover:bg-sky-600 text-sky-800 hover:text-white hover:border-sky-600 text-xs font-bold inline-flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                          <span>تبدیل به منجمد</span>
+                        </span>
+                        <span className="text-[11px] opacity-85 tabular-nums">
+                          {frozenSibling
+                            ? `منجمد: ${formatKg(frozenSibling.totalWeight)}`
+                            : 'ثبت وزن'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Expanded Actions Tray (Revealed on Card Click) */}
                   {isExpanded && (
                     <div
@@ -1110,20 +1269,41 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                           <span>ویرایش</span>
                         </button>
 
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={Boolean(item.hasFrozen)}
-                          onClick={() => handleToggleFrozenClick(item)}
-                          className={`h-10 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                            item.hasFrozen
-                              ? 'bg-sky-600 text-white border-sky-600 hover:bg-sky-700'
-                              : 'bg-white text-slate-700 border-slate-200 hover:border-sky-400 hover:text-sky-700'
-                          }`}
-                        >
-                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
-                          <span>{item.hasFrozen ? 'منجمد دارد' : 'منجمد'}</span>
-                        </button>
+                        {isFrozenItem ? (
+                          <button
+                            type="button"
+                            disabled={!parentFreshItem}
+                            onClick={() => {
+                              if (parentFreshItem) {
+                                openFreezeTransferModal(parentFreshItem);
+                              }
+                            }}
+                            title={
+                              parentFreshItem
+                                ? `انتقال وزن از «${parentFreshItem.name}» به این کالای منجمد`
+                                : 'کالای تازه مرتبط یافت نشد'
+                            }
+                            className="h-10 px-2.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-600 text-sky-800 hover:text-white hover:border-sky-600 disabled:opacity-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                          >
+                            <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                            <span>تبدیل از تازه</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={Boolean(item.hasFrozen)}
+                            onClick={() => handleToggleFrozenClick(item)}
+                            className={`h-10 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                              item.hasFrozen
+                                ? 'bg-sky-600 text-white border-sky-600 hover:bg-sky-700'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-sky-400 hover:text-sky-700'
+                            }`}
+                          >
+                            <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                            <span>{item.hasFrozen ? 'منجمد دارد' : 'منجمد'}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -1225,6 +1405,210 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
           </div>
         )}
       </section>
+
+      {/* ==================== MODAL: تبدیل به منجمد ==================== */}
+      {activeFreezeSourceItem && (() => {
+        const frozenTargetName =
+          activeFreezeTargetItem?.name ?? `${activeFreezeSourceItem.name} منجمد`;
+        const currentFresh = activeFreezeSourceItem.totalWeight;
+        const currentFrozen = activeFreezeTargetItem?.totalWeight ?? 0;
+        const parsedQty = parseFlexibleNumber(freezeTransferWeight);
+        const isQtyValid =
+          Number.isFinite(parsedQty) &&
+          parsedQty > 0 &&
+          parsedQty <= currentFresh + 0.0001;
+        const nextFresh = isQtyValid
+          ? Math.max(0, Number((currentFresh - parsedQty).toFixed(2)))
+          : currentFresh;
+        const nextFrozen = isQtyValid
+          ? Number((currentFrozen + parsedQty).toFixed(2))
+          : currentFrozen;
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`تبدیل به منجمد ${activeFreezeSourceItem.name}`}
+            className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setFreezeTransferSourceId(null);
+            }}
+          >
+            <form
+              noValidate
+              onSubmit={handleConfirmFreezeTransfer}
+              className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 bg-sky-50 border-b border-sky-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 text-sky-950">
+                  <Snowflake className="w-4 h-4 text-sky-600 shrink-0" />
+                  <h2 className="text-sm font-bold truncate">
+                    تبدیل به منجمد — {activeFreezeSourceItem.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFreezeTransferSourceId(null)}
+                  aria-label="بستن"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-sky-700 hover:bg-sky-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                {/* Current Stocks Summary */}
+                <div className="grid grid-cols-2 gap-2.5 tabular-nums">
+                  <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {activeFreezeSourceItem.name}
+                    </div>
+                    <div
+                      className={`text-sm font-bold mt-0.5 ${
+                        currentFresh <= 0 ? 'text-red-600' : 'text-slate-900'
+                      }`}
+                    >
+                      {formatKg(currentFresh)}
+                    </div>
+                  </div>
+                  <div className="px-3 py-2.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                    <div className="text-[11px] text-sky-700 truncate">
+                      {frozenTargetName}
+                    </div>
+                    <div className="text-sm font-bold text-sky-900 mt-0.5">
+                      {formatKg(currentFrozen)}
+                    </div>
+                  </div>
+                </div>
+
+                {currentFresh <= 0 ? (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-900 flex items-start gap-2 leading-relaxed">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <span>
+                      موجودی فعلی «{activeFreezeSourceItem.name}» صفر است. برای تبدیل به منجمد ابتدا موجودی کالا را شارژ کنید.
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-bold text-slate-700">
+                          وزن تبدیل به منجمد (کیلوگرم)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFreezeTransferWeight(String(currentFresh));
+                            setFreezeTransferError('');
+                          }}
+                          className="text-[11px] font-bold text-sky-700 hover:text-sky-800 underline underline-offset-2 tabular-nums"
+                        >
+                          کل موجودی ({formatKg(currentFresh)})
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoFocus
+                        dir="ltr"
+                        placeholder={`حداکثر ${currentFresh}`}
+                        value={freezeTransferWeight}
+                        onChange={(e) => {
+                          setFreezeTransferWeight(e.target.value);
+                          if (freezeTransferError) setFreezeTransferError('');
+                        }}
+                        className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600"
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {[10, 20, 50, 80, 100]
+                          .filter((preset) => preset <= currentFresh)
+                          .map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => {
+                                setFreezeTransferWeight(String(preset));
+                                setFreezeTransferError('');
+                              }}
+                              className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-600 hover:text-white transition-colors tabular-nums"
+                            >
+                              {toPersianDigits(preset)} کیلو
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block font-bold text-slate-700">
+                        توضیحات تبدیل (اختیاری)
+                      </label>
+                      <input
+                        type="text"
+                        value={freezeTransferNote}
+                        onChange={(e) => setFreezeTransferNote(e.target.value)}
+                        placeholder="مثلاً: انتقال پارت اضافه به تونل انجماد..."
+                        className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+
+                    {/* Live Before/After Transfer Preview */}
+                    {isQtyValid && (
+                      <div className="px-3.5 py-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 space-y-1.5 tabular-nums">
+                        <div className="text-[11px] font-bold text-sky-800">
+                          موجودی پس از تبدیل:
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="truncate ml-2">
+                            {activeFreezeSourceItem.name}:
+                          </span>
+                          <span className="shrink-0">
+                            <span className="text-slate-500">
+                              {formatKg(currentFresh)}
+                            </span>{' '}
+                            ← <strong className="text-slate-900">{formatKg(nextFresh)}</strong>
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="truncate ml-2">{frozenTargetName}:</span>
+                          <span className="shrink-0">
+                            <span className="text-slate-500">
+                              {formatKg(currentFrozen)}
+                            </span>{' '}
+                            ← <strong className="text-sky-800">{formatKg(nextFrozen)}</strong>
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {freezeTransferError && (
+                  <p className="text-[11px] font-bold text-red-600">
+                    {freezeTransferError}
+                  </p>
+                )}
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFreezeTransferSourceId(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={currentFresh <= 0}
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  ثبت تبدیل به منجمد
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* ==================== MODAL: اولویت فروش ==================== */}
       {activePriorityItem && (

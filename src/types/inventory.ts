@@ -6,6 +6,7 @@ export type InventoryHistoryType =
   | 'calibrate'
   | 'priority'
   | 'emergency_sale'
+  | 'freeze_transfer'
   | 'restriction'
   | 'reset';
 
@@ -49,6 +50,8 @@ export interface InventoryItem {
   salesPriorityLevel?: SalesPriorityLevel | null; // 1 | 2 | 3 priority rank
   emergencySale?: EmergencySaleConfig | null; // emergency sale configuration per product
   hasFrozen?: boolean; // whether this product also has a frozen variant available
+  isFrozenVariant?: boolean; // true for auto-created "X منجمد" companion products
+  parentItemId?: string; // id of the fresh source product for a frozen variant
   restriction?: InventoryRestriction;
   history: InventoryHistoryEntry[];
   updatedAt?: string;
