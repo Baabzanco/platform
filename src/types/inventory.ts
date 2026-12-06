@@ -1,7 +1,11 @@
+export type SalesPriorityLevel = 1 | 2 | 3;
+
 export type InventoryHistoryType =
   | 'edit'
   | 'charge'
   | 'calibrate'
+  | 'priority'
+  | 'emergency_sale'
   | 'restriction'
   | 'reset';
 
@@ -25,6 +29,14 @@ export interface InventoryRestriction {
   note?: string;
 }
 
+export interface EmergencySaleConfig {
+  active: boolean;
+  weightKg: number;
+  specialPrice?: number;
+  note?: string;
+  createdAt: string;
+}
+
 export interface InventoryItem {
   id: string;
   group: string;
@@ -33,7 +45,10 @@ export interface InventoryItem {
   price: number; // Rial per kg
   commission: number; // Rial per kg
   totalWeight: number; // kg available in warehouse
-  salesPriority: number; // kg / priority allocation
+  salesPriority: number; // independent sales priority weight in kg (separate from totalWeight)
+  salesPriorityLevel?: SalesPriorityLevel | null; // 1 | 2 | 3 priority rank
+  emergencySale?: EmergencySaleConfig | null; // emergency sale configuration per product
+  hasFrozen?: boolean; // whether this product also has a frozen variant available
   restriction?: InventoryRestriction;
   history: InventoryHistoryEntry[];
   updatedAt?: string;

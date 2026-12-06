@@ -4,6 +4,7 @@ import {
   InventoryAnnouncement,
   InventoryItem,
   InventoryRestriction,
+  SalesPriorityLevel,
 } from '../types/inventory';
 import { formatTimeStamp } from '../utils/formatters';
 
@@ -41,10 +42,18 @@ function loadAnnouncements(): InventoryAnnouncement[] {
 }
 
 export interface InlineInventoryUpdateInput {
+  name?: string;
+  group?: string;
   price?: number;
   commission?: number;
   totalWeight?: number;
   salesPriority?: number;
+}
+
+export interface EmergencySaleInput {
+  weightKg: number;
+  specialPrice?: number;
+  note?: string;
 }
 
 export function useInventoryStore() {
@@ -77,6 +86,14 @@ export function useInventoryStore() {
       setItems((prev) =>
         prev.map((item) => {
           if (item.id !== itemId) return item;
+          const nextName =
+            patch.name !== undefined && patch.name.trim() !== ''
+              ? patch.name.trim()
+              : item.name;
+          const nextGroup =
+            patch.group !== undefined && patch.group.trim() !== ''
+              ? patch.group.trim()
+              : item.group;
           const nextPrice =
             patch.price !== undefined && Number.isFinite(patch.price) && patch.price >= 0
               ? Math.round(patch.price)
@@ -101,15 +118,19 @@ export function useInventoryStore() {
               : item.salesPriority;
 
           const changes: string[] = [];
+          if (nextName !== item.name) changes.push('نام محصول');
+          if (nextGroup !== item.group) changes.push('گروه محصول');
           if (nextPrice !== item.price) changes.push('قیمت');
           if (nextCommission !== item.commission) changes.push('کمیسیون');
           if (nextWeight !== item.totalWeight) changes.push('وزن کل');
-          if (nextPriority !== item.salesPriority) changes.push('الویت فروش');
+          if (nextPriority !== item.salesPriority) changes.push('اولویت فروش');
 
           if (changes.length === 0) return item;
 
           return {
             ...item,
+            name: nextName,
+            group: nextGroup,
             price: nextPrice,
             commission: nextCommission,
             totalWeight: nextWeight,
@@ -121,12 +142,16 @@ export function useInventoryStore() {
                 type: 'edit',
                 timestamp: ts,
                 actor,
-                previousWeight: item.totalWeight,
-                newWeight: nextWeight,
-                deltaWeight: Number((nextWeight - item.totalWeight).toFixed(2)),
+                previousWeight:
+                  nextWeight !== item.totalWeight ? item.totalWeight : undefined,
+                newWeight: nextWeight !== item.totalWeight ? nextWeight : undefined,
+                deltaWeight:
+                  nextWeight !== item.totalWeight
+                    ? Number((nextWeight - item.totalWeight).toFixed(2))
+                    : undefined,
                 previousPrice: item.price,
                 newPrice: nextPrice,
-                note: `ویرایش مستقیم (${changes.join('، ')})`,
+                note: `ویرایش کالا (${changes.join('، ')})`,
               },
               ...item.history,
             ],
@@ -201,6 +226,153 @@ export function useInventoryStore() {
     []
   );
 
+  const toggleItemFrozen = useCallback(
+    (itemId: string, hasFrozen: boolean, actor = 'امیر مرادصالح') => {
+      const ts = formatTimeStamp();
+      setItems((prev) =>
+        prev.map((item) => {
+          if (item.id !== itemId) return item;
+          if (Boolean(item.hasFrozen) === hasFrozen) return item;
+          return {
+            ...item,
+            hasFrozen,
+            updatedAt: ts,
+            history: [
+              {
+                id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                type: 'edit',
+                timestamp: ts,
+                actor,
+                note: hasFrozen
+                  ? 'فعال‌سازی وضعیت منجمد (این کالا نوع منجمد هم دارد)'
+                  : 'غیرفعال‌سازی وضعیت منجمد (فقط تازه)',
+              },
+              ...item.history,
+            ],
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const updateItemSalesPriority = useCallback(
+    (
+      itemId: string,
+      level: SalesPriorityLevel | null,
+      weightKg: number,
+      note = '',
+      actor = 'امیر مرادصالح'
+    ) => {
+      if (level !== null && (!Number.isFinite(weightKg) || weightKg < 0)) return;
+      const ts = formatTimeStamp();
+      const cleanedWeight =
+        level === null ? 0 : Number(Math.max(0, weightKg).toFixed(2));
+      const trimmedNote = note.trim();
+
+      setItems((prev) =>
+        prev.map((item) => {
+          if (item.id !== itemId) return item;
+          const levelText =
+            level === null
+              ? 'حذف اولویت فروش'
+              : `ثبت اولویت فروش سطح ${level} با وزن مستقل ${cleanedWeight} کیلو`;
+          return {
+            ...item,
+            salesPriorityLevel: level,
+            salesPriority: cleanedWeight,
+            updatedAt: ts,
+            history: [
+              {
+                id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                type: 'priority',
+                timestamp: ts,
+                actor,
+                note: trimmedNote ? `${levelText} — ${trimmedNote}` : levelText,
+              },
+              ...item.history,
+            ],
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const updateItemEmergencySale = useCallback(
+    (
+      itemId: string,
+      input: EmergencySaleInput | null,
+      actor = 'امیر مرادصالح'
+    ) => {
+      const ts = formatTimeStamp();
+      setItems((prev) =>
+        prev.map((item) => {
+          if (item.id !== itemId) return item;
+          if (input === null) {
+            if (!item.emergencySale?.active) return item;
+            return {
+              ...item,
+              emergencySale: null,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'emergency_sale',
+                  timestamp: ts,
+                  actor,
+                  note: 'لغو فروش اورژانسی کالا',
+                },
+                ...item.history,
+              ],
+            };
+          }
+
+          if (!Number.isFinite(input.weightKg) || input.weightKg < 0) return item;
+          const cleanedWeight = Number(Math.max(0, input.weightKg).toFixed(2));
+          const cleanedPrice =
+            input.specialPrice !== undefined &&
+            Number.isFinite(input.specialPrice) &&
+            input.specialPrice > 0
+              ? Math.round(input.specialPrice)
+              : undefined;
+          const trimmedNote = input.note?.trim() || undefined;
+
+          const parts: string[] = [`ثبت فروش اورژانسی (${cleanedWeight} کیلو)`];
+          if (cleanedPrice !== undefined) {
+            parts.push(`قیمت ویژه ${cleanedPrice.toLocaleString('fa-IR')} ریال`);
+          }
+          if (trimmedNote) {
+            parts.push(trimmedNote);
+          }
+
+          return {
+            ...item,
+            emergencySale: {
+              active: true,
+              weightKg: cleanedWeight,
+              specialPrice: cleanedPrice,
+              note: trimmedNote,
+              createdAt: ts,
+            },
+            updatedAt: ts,
+            history: [
+              {
+                id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                type: 'emergency_sale',
+                timestamp: ts,
+                actor,
+                note: parts.join(' — '),
+              },
+              ...item.history,
+            ],
+          };
+        })
+      );
+    },
+    []
+  );
+
   const updateItemRestriction = useCallback(
     (
       itemId: string,
@@ -256,11 +428,10 @@ export function useInventoryStore() {
     const ts = formatTimeStamp();
     setItems((prev) =>
       prev.map((item) => {
-        if (item.totalWeight === 0 && item.salesPriority === 0) return item;
+        if (item.totalWeight === 0) return item;
         return {
           ...item,
           totalWeight: 0,
-          salesPriority: 0,
           updatedAt: ts,
           history: [
             {
@@ -322,6 +493,9 @@ export function useInventoryStore() {
     updateItemInline,
     chargeItemStock,
     calibrateItemStock,
+    toggleItemFrozen,
+    updateItemSalesPriority,
+    updateItemEmergencySale,
     updateItemRestriction,
     zeroAllWarehouseStock,
     addAnnouncement,

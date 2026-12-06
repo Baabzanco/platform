@@ -1,24 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   Bell,
   Boxes,
   Check,
+  ChevronDown,
   ChevronLeft,
   Clock,
+  Flag,
+  Flame,
   History,
+  Pencil,
   Plus,
   RotateCcw,
   Scale,
   Search,
+  Snowflake,
+  Trash2,
   X,
 } from 'lucide-react';
 import { INVENTORY_CATEGORY_TABS } from '../../data/initialInventory';
-import { InlineInventoryUpdateInput } from '../../hooks/useInventoryStore';
+import {
+  EmergencySaleInput,
+  InlineInventoryUpdateInput,
+} from '../../hooks/useInventoryStore';
 import {
   InventoryAnnouncement,
   InventoryHistoryEntry,
   InventoryItem,
+  SalesPriorityLevel,
 } from '../../types/inventory';
 import { ToastType } from '../../types/order';
 import { toPersianDigits } from '../../utils/jalaliCalendar';
@@ -29,6 +40,14 @@ interface InventoryPageProps {
   onUpdateItemInline: (itemId: string, patch: InlineInventoryUpdateInput) => void;
   onChargeStock: (itemId: string, addWeightKg: number, note: string) => void;
   onCalibrateStock: (itemId: string, exactWeightKg: number, note: string) => void;
+  onToggleFrozen: (itemId: string, hasFrozen: boolean) => void;
+  onUpdateSalesPriority: (
+    itemId: string,
+    level: SalesPriorityLevel | null,
+    weightKg: number,
+    note?: string
+  ) => void;
+  onUpdateEmergencySale: (itemId: string, input: EmergencySaleInput | null) => void;
   onZeroAllWarehouse: () => void;
   onResetInventoryDemo: () => void;
   onAddAnnouncement: (
@@ -40,13 +59,13 @@ interface InventoryPageProps {
   onNotify: (title: string, message: string, tag: string, type: ToastType) => void;
 }
 
-interface RowDraft {
-  price: string;
-  totalWeight: string;
-  salesPriority: string;
-}
-
-type StockStatusFilter = 'all' | 'in_stock' | 'out_of_stock';
+type StockStatusFilter =
+  | 'all'
+  | 'in_stock'
+  | 'out_of_stock'
+  | 'frozen'
+  | 'priority'
+  | 'emergency';
 
 function normalizePersian(text: string): string {
   return text
@@ -56,6 +75,17 @@ function normalizePersian(text: string): string {
     .replace(/ك/g, 'ک')
     .replace(/\u200c/g, ' ')
     .replace(/\s+/g, ' ');
+}
+
+function parseFlexibleNumber(raw: string): number {
+  const cleaned = raw
+    .trim()
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[٫/]/g, '.')
+    .replace(/[٬,\s]/g, '');
+  if (!cleaned) return Number.NaN;
+  return Number(cleaned);
 }
 
 function formatInt(val: number): string {
@@ -71,6 +101,41 @@ function formatKg(val: number): string {
   return `${formatted} کیلو`;
 }
 
+function getPriorityStyle(level: SalesPriorityLevel): {
+  label: string;
+  shortLabel: string;
+  desc: string;
+  textClass: string;
+  activeBtnClass: string;
+} {
+  switch (level) {
+    case 1:
+      return {
+        label: 'اولویت ۱',
+        shortLabel: 'اولویت ۱',
+        desc: 'بالاترین اولویت فروش',
+        textClass: 'text-red-700',
+        activeBtnClass: 'bg-red-600 text-white border-red-600',
+      };
+    case 2:
+      return {
+        label: 'اولویت ۲',
+        shortLabel: 'اولویت ۲',
+        desc: 'اولویت فروش متوسط',
+        textClass: 'text-amber-700',
+        activeBtnClass: 'bg-amber-600 text-white border-amber-600',
+      };
+    case 3:
+      return {
+        label: 'اولویت ۳',
+        shortLabel: 'اولویت ۳',
+        desc: 'اولویت فروش عادی',
+        textClass: 'text-[#0f5864]',
+        activeBtnClass: 'bg-[#0f5864] text-white border-[#0f5864]',
+      };
+  }
+}
+
 function getHistoryTypeLabel(type: InventoryHistoryEntry['type']): {
   label: string;
   textClass: string;
@@ -80,8 +145,12 @@ function getHistoryTypeLabel(type: InventoryHistoryEntry['type']): {
       return { label: 'شارژ موجودی', textClass: 'text-emerald-700' };
     case 'calibrate':
       return { label: 'کالیبره وزن', textClass: 'text-sky-700' };
+    case 'priority':
+      return { label: 'اولویت فروش', textClass: 'text-amber-700' };
+    case 'emergency_sale':
+      return { label: 'فروش اورژانسی', textClass: 'text-rose-700' };
     case 'edit':
-      return { label: 'ویرایش ردیف', textClass: 'text-[#0f5864]' };
+      return { label: 'ویرایش کالا', textClass: 'text-[#0f5864]' };
     case 'restriction':
       return { label: 'محدودیت فروش', textClass: 'text-amber-700' };
     case 'reset':
@@ -95,6 +164,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   onUpdateItemInline,
   onChargeStock,
   onCalibrateStock,
+  onToggleFrozen,
+  onUpdateSalesPriority,
+  onUpdateEmergencySale,
   onZeroAllWarehouse,
   onResetInventoryDemo,
   onAddAnnouncement,
@@ -104,27 +176,66 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('همه اقلام');
   const [stockFilter, setStockFilter] = useState<StockStatusFilter>('all');
-  const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
-  const [justSavedId, setJustSavedId] = useState<string | null>(null);
+
+  // Expanded Product Card + Inline New Price Editor
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
+  const [priceEditorItemId, setPriceEditorItemId] = useState<string | null>(null);
+  const [inlinePriceValue, setInlinePriceValue] = useState('');
+  const [inlinePriceError, setInlinePriceError] = useState('');
 
   // Action Modals
+  const [editItemId, setEditItemId] = useState<string | null>(null);
+  const [priorityItemId, setPriorityItemId] = useState<string | null>(null);
+  const [emergencyItemId, setEmergencyItemId] = useState<string | null>(null);
   const [chargeItemId, setChargeItemId] = useState<string | null>(null);
   const [calibrateItemId, setCalibrateItemId] = useState<string | null>(null);
   const [historyItemId, setHistoryItemId] = useState<string | null>(null);
   const [announceOpen, setAnnounceOpen] = useState(false);
   const [resetWarehouseOpen, setResetWarehouseOpen] = useState(false);
 
-  // Modal Form States
+  // Edit Product Modal Form State
+  const [editName, setEditName] = useState('');
+  const [editGroup, setEditGroup] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editError, setEditError] = useState('');
+
+  // Sales Priority Modal Form State
+  const [priorityLevel, setPriorityLevel] = useState<SalesPriorityLevel>(1);
+  const [priorityWeight, setPriorityWeight] = useState('');
+  const [priorityNote, setPriorityNote] = useState('');
+  const [priorityError, setPriorityError] = useState('');
+
+  // Emergency Sale Modal Form State
+  const [emergencyWeight, setEmergencyWeight] = useState('');
+  const [emergencySpecialPrice, setEmergencySpecialPrice] = useState('');
+  const [emergencyNote, setEmergencyNote] = useState('');
+  const [emergencyError, setEmergencyError] = useState('');
+
+  // Charge / Calibrate / Announcement Modal Form States
   const [chargeAmount, setChargeAmount] = useState('25');
   const [chargeNote, setChargeNote] = useState('');
+  const [chargeError, setChargeError] = useState('');
   const [calibrateWeight, setCalibrateWeight] = useState('0');
   const [calibrateNote, setCalibrateNote] = useState('');
+  const [calibrateError, setCalibrateError] = useState('');
   const [announceTitle, setAnnounceTitle] = useState('');
   const [announceMessage, setAnnounceMessage] = useState('');
   const [announceSeverity, setAnnounceSeverity] = useState<
     'info' | 'warning' | 'danger'
   >('warning');
 
+  const activeEditItem = useMemo(
+    () => items.find((i) => i.id === editItemId) ?? null,
+    [items, editItemId]
+  );
+  const activePriorityItem = useMemo(
+    () => items.find((i) => i.id === priorityItemId) ?? null,
+    [items, priorityItemId]
+  );
+  const activeEmergencyItem = useMemo(
+    () => items.find((i) => i.id === emergencyItemId) ?? null,
+    [items, emergencyItemId]
+  );
   const activeChargeItem = useMemo(
     () => items.find((i) => i.id === chargeItemId) ?? null,
     [items, chargeItemId]
@@ -141,6 +252,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   // Close active sub-modal on Escape
   useEffect(() => {
     const anyOpen =
+      editItemId !== null ||
+      priorityItemId !== null ||
+      emergencyItemId !== null ||
       chargeItemId !== null ||
       calibrateItemId !== null ||
       historyItemId !== null ||
@@ -150,6 +264,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setEditItemId(null);
+        setPriorityItemId(null);
+        setEmergencyItemId(null);
         setChargeItemId(null);
         setCalibrateItemId(null);
         setHistoryItemId(null);
@@ -160,6 +277,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [
+    editItemId,
+    priorityItemId,
+    emergencyItemId,
     chargeItemId,
     calibrateItemId,
     historyItemId,
@@ -170,8 +290,14 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const stats = useMemo(() => {
     let inStockCount = 0;
     let outOfStockCount = 0;
+    let frozenCount = 0;
+    let priorityCount = 0;
+    let emergencyCount = 0;
     let totalWarehouseKg = 0;
     for (const item of items) {
+      if (item.hasFrozen) frozenCount += 1;
+      if (item.salesPriorityLevel) priorityCount += 1;
+      if (item.emergencySale?.active) emergencyCount += 1;
       if (item.totalWeight > 0) {
         inStockCount += 1;
         totalWarehouseKg += item.totalWeight;
@@ -183,13 +309,16 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       total: items.length,
       inStockCount,
       outOfStockCount,
+      frozenCount,
+      priorityCount,
+      emergencyCount,
       totalWarehouseKg: Number(totalWarehouseKg.toFixed(2)),
     };
   }, [items]);
 
   const filteredItems = useMemo(() => {
     const q = normalizePersian(searchQuery);
-    return items.filter((item) => {
+    const list = items.filter((item) => {
       if (selectedCategory !== 'همه اقلام') {
         const matchesCat =
           item.categories.includes(selectedCategory) ||
@@ -200,6 +329,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       if (stockFilter === 'in_stock' && item.totalWeight <= 0) return false;
       if (stockFilter === 'out_of_stock' && item.totalWeight > 0) return false;
+      if (stockFilter === 'frozen' && !item.hasFrozen) return false;
+      if (stockFilter === 'priority' && !item.salesPriorityLevel) return false;
+      if (stockFilter === 'emergency' && !item.emergencySale?.active) return false;
 
       if (!q) return true;
       return (
@@ -208,134 +340,241 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         item.categories.some((c) => normalizePersian(c).includes(q))
       );
     });
+
+    if (stockFilter === 'priority') {
+      return [...list].sort(
+        (a, b) => (a.salesPriorityLevel ?? 99) - (b.salesPriorityLevel ?? 99)
+      );
+    }
+
+    return list;
   }, [items, searchQuery, selectedCategory, stockFilter]);
 
-  const getDraft = (item: InventoryItem): RowDraft => {
-    return (
-      drafts[item.id] ?? {
-        price: String(item.price),
-        totalWeight: '',
-        salesPriority: '',
+  const handleToggleCard = (itemId: string) => {
+    setExpandedItemId((prev) => {
+      const next = prev === itemId ? null : itemId;
+      if (next !== priceEditorItemId) {
+        setPriceEditorItemId(null);
+        setInlinePriceError('');
       }
-    );
-  };
-
-  const setDraftField = (
-    item: InventoryItem,
-    field: keyof RowDraft,
-    value: string
-  ) => {
-    setDrafts((prev) => {
-      const existing = prev[item.id] ?? {
-        price: String(item.price),
-        totalWeight: '',
-        salesPriority: '',
-      };
-      return {
-        ...prev,
-        [item.id]: {
-          ...existing,
-          [field]: value,
-        },
-      };
+      return next;
     });
   };
 
-  const handleSaveRow = (item: InventoryItem) => {
-    const draft = getDraft(item);
-    const patch: InlineInventoryUpdateInput = {};
-
-    if (draft.price.trim() !== '') {
-      const parsedPrice = Number(draft.price);
-      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-        onNotify(
-          'قیمت نامعتبر',
-          `لطفاً عدد معتبر برای قیمت «${item.name}» وارد کنید.`,
-          'موجودی اقلام',
-          'warning'
-        );
-        return;
-      }
-      patch.price = parsedPrice;
+  const openInlinePriceEditor = (item: InventoryItem) => {
+    if (priceEditorItemId === item.id) {
+      setPriceEditorItemId(null);
+      setInlinePriceError('');
+      return;
     }
+    setPriceEditorItemId(item.id);
+    setInlinePriceValue(String(item.price));
+    setInlinePriceError('');
+  };
 
-    if (draft.totalWeight.trim() !== '') {
-      const parsedWeight = parseFloat(draft.totalWeight);
-      if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
-        onNotify(
-          'وزن جدید نامعتبر',
-          `لطفاً وزن معتبر (صفر یا بزرگ‌تر) برای «${item.name}» وارد کنید.`,
-          'موجودی اقلام',
-          'warning'
-        );
-        return;
-      }
-      patch.totalWeight = parsedWeight;
+  const handleSaveInlinePrice = (e: React.FormEvent, item: InventoryItem) => {
+    e.preventDefault();
+    const parsedPrice = parseFlexibleNumber(inlinePriceValue);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setInlinePriceError('لطفاً یک عدد معتبر برای قیمت جدید وارد کنید.');
+      return;
     }
-
-    if (draft.salesPriority.trim() !== '') {
-      const parsedPriority = parseFloat(draft.salesPriority);
-      if (!Number.isFinite(parsedPriority) || parsedPriority < 0) {
-        onNotify(
-          'الویت فروش نامعتبر',
-          `لطفاً عدد معتبر برای الویت فروش «${item.name}» وارد کنید.`,
-          'موجودی اقلام',
-          'warning'
-        );
-        return;
-      }
-      patch.salesPriority = parsedPriority;
+    if (Math.round(parsedPrice) === item.price) {
+      setInlinePriceError('قیمت جدید با قیمت فعلی برابر است.');
+      return;
     }
+    onUpdateItemInline(item.id, { price: parsedPrice });
+    setPriceEditorItemId(null);
+    setInlinePriceError('');
+    onNotify(
+      'قیمت جدید ثبت شد',
+      `قیمت «${item.name}» به ${formatInt(parsedPrice)} ریال به‌روزرسانی شد.`,
+      'موجودی اقلام',
+      'success'
+    );
+  };
 
-    const hasChange =
-      (patch.price !== undefined && Math.round(patch.price) !== item.price) ||
-      (patch.totalWeight !== undefined &&
-        Number(patch.totalWeight.toFixed(2)) !== item.totalWeight) ||
-      (patch.salesPriority !== undefined &&
-        Number(patch.salesPriority.toFixed(2)) !== item.salesPriority);
+  const openEditModal = (item: InventoryItem) => {
+    setEditItemId(item.id);
+    setEditName(item.name);
+    setEditGroup(item.group);
+    setEditPrice(String(item.price));
+    setEditError('');
+  };
 
-    if (!hasChange) {
-      onNotify(
-        'تغییری ثبت نشد',
-        `مقدار جدیدی برای «${item.name}» تغییر داده نشده است.`,
-        'موجودی اقلام',
-        'info'
-      );
+  const handleConfirmEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEditItem) return;
+    if (!editName.trim()) {
+      setEditError('نام محصول نمی‌تواند خالی باشد.');
+      return;
+    }
+    if (!editGroup.trim()) {
+      setEditError('گروه محصول نمی‌تواند خالی باشد.');
+      return;
+    }
+    const parsedPrice = parseFlexibleNumber(editPrice);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setEditError('لطفاً قیمت معتبر (صفر یا بزرگ‌تر) وارد کنید.');
+      return;
+    }
+    const hasChanged =
+      editName.trim() !== activeEditItem.name ||
+      editGroup.trim() !== activeEditItem.group ||
+      Math.round(parsedPrice) !== activeEditItem.price;
+
+    if (!hasChanged) {
+      setEditItemId(null);
       return;
     }
 
-    onUpdateItemInline(item.id, patch);
-    setDrafts((prev) => {
-      const next = { ...prev };
-      delete next[item.id];
-      return next;
+    onUpdateItemInline(activeEditItem.id, {
+      name: editName.trim(),
+      group: editGroup.trim(),
+      price: parsedPrice,
     });
-    setJustSavedId(item.id);
-    window.setTimeout(() => {
-      setJustSavedId((curr) => (curr === item.id ? null : curr));
-    }, 1500);
-
-    const becameZero = patch.totalWeight === 0;
     onNotify(
-      becameZero ? 'موجودی کالا صفر شد' : 'اطلاعات کالا ویرایش شد',
-      becameZero
-        ? `موجودی «${item.name}» روی صفر قرار گرفت. هنگام ثبت سفارش در پنل فروش هشدار عدم موجودی نمایش داده می‌شود.`
-        : `تغییرات «${item.name}» با موفقیت در انبار ثبت شد.`,
+      'مشخصات کالا ویرایش شد',
+      `تغییرات «${editName.trim()}» با موفقیت ذخیره شد.`,
       'موجودی اقلام',
-      becameZero ? 'warning' : 'success'
+      'success'
     );
+    setEditItemId(null);
+  };
+
+  const openPriorityModal = (item: InventoryItem) => {
+    setPriorityItemId(item.id);
+    setPriorityLevel(item.salesPriorityLevel ?? 1);
+    setPriorityWeight(item.salesPriority > 0 ? String(item.salesPriority) : '');
+    setPriorityNote('');
+    setPriorityError('');
+  };
+
+  const handleConfirmPriority = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePriorityItem) return;
+    const raw = priorityWeight.trim();
+    const parsedWeight = raw === '' ? 0 : parseFlexibleNumber(raw);
+    if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
+      setPriorityError('لطفاً وزن معتبر (صفر یا بزرگ‌تر) وارد کنید.');
+      return;
+    }
+    setPriorityError('');
+    onUpdateSalesPriority(
+      activePriorityItem.id,
+      priorityLevel,
+      parsedWeight,
+      priorityNote
+    );
+    onNotify(
+      'اولویت فروش ثبت شد',
+      `کالای «${activePriorityItem.name}» در اولویت ${toPersianDigits(priorityLevel)} با وزن مستقل ${formatKg(parsedWeight)} ثبت شد.`,
+      'اولویت فروش',
+      'success'
+    );
+    setPriorityItemId(null);
+  };
+
+  const handleClearPriority = () => {
+    if (!activePriorityItem) return;
+    onUpdateSalesPriority(activePriorityItem.id, null, 0, 'حذف اولویت فروش توسط کاربر');
+    onNotify(
+      'اولویت فروش حذف شد',
+      `اولویت فروش کالای «${activePriorityItem.name}» برداشته شد.`,
+      'اولویت فروش',
+      'info'
+    );
+    setPriorityItemId(null);
+  };
+
+  const openEmergencyModal = (item: InventoryItem) => {
+    setEmergencyItemId(item.id);
+    setEmergencyWeight(
+      item.emergencySale?.active && item.emergencySale.weightKg > 0
+        ? String(item.emergencySale.weightKg)
+        : ''
+    );
+    setEmergencySpecialPrice(
+      item.emergencySale?.specialPrice
+        ? String(item.emergencySale.specialPrice)
+        : ''
+    );
+    setEmergencyNote(item.emergencySale?.note ?? '');
+    setEmergencyError('');
+  };
+
+  const handleConfirmEmergency = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEmergencyItem) return;
+    const rawWeight = emergencyWeight.trim();
+    const parsedWeight = parseFlexibleNumber(rawWeight);
+    if (!rawWeight || !Number.isFinite(parsedWeight) || parsedWeight <= 0) {
+      setEmergencyError('لطفاً وزن معتبر (بزرگ‌تر از صفر) برای فروش اورژانسی وارد کنید.');
+      return;
+    }
+
+    let parsedSpecialPrice: number | undefined;
+    if (emergencySpecialPrice.trim() !== '') {
+      const p = parseFlexibleNumber(emergencySpecialPrice);
+      if (!Number.isFinite(p) || p <= 0) {
+        setEmergencyError('قیمت فروش اورژانسی باید عدد معتبر بزرگ‌تر از صفر باشد یا خالی بماند.');
+        return;
+      }
+      parsedSpecialPrice = p;
+    }
+
+    setEmergencyError('');
+    onUpdateEmergencySale(activeEmergencyItem.id, {
+      weightKg: parsedWeight,
+      specialPrice: parsedSpecialPrice,
+      note: emergencyNote,
+    });
+    onNotify(
+      'فروش اورژانسی ثبت شد',
+      `فروش اورژانسی «${activeEmergencyItem.name}» برای ${formatKg(parsedWeight)} فعال شد.`,
+      'فروش اورژانسی',
+      'warning'
+    );
+    setEmergencyItemId(null);
+  };
+
+  const handleCancelEmergency = () => {
+    if (!activeEmergencyItem) return;
+    onUpdateEmergencySale(activeEmergencyItem.id, null);
+    onNotify(
+      'فروش اورژانسی لغو شد',
+      `وضعیت فروش اورژانسی کالای «${activeEmergencyItem.name}» غیرفعال شد.`,
+      'فروش اورژانسی',
+      'info'
+    );
+    setEmergencyItemId(null);
   };
 
   const openChargeModal = (item: InventoryItem) => {
     setChargeItemId(item.id);
     setChargeAmount('25');
     setChargeNote('');
+    setChargeError('');
   };
 
   const openCalibrateModal = (item: InventoryItem) => {
     setCalibrateItemId(item.id);
     setCalibrateWeight(String(item.totalWeight));
     setCalibrateNote('');
+    setCalibrateError('');
+  };
+
+  const handleToggleFrozenClick = (item: InventoryItem) => {
+    const nextFrozen = !item.hasFrozen;
+    onToggleFrozen(item.id, nextFrozen);
+    onNotify(
+      nextFrozen ? 'نوع منجمد فعال شد' : 'نوع منجمد غیرفعال شد',
+      nextFrozen
+        ? `کالای «${item.name}» به‌عنوان دارای نسخه منجمد مشخص شد.`
+        : `وضعیت منجمد کالای «${item.name}» غیرفعال شد (فقط تازه).`,
+      'موجودی اقلام',
+      'info'
+    );
   };
 
   const openAnnouncementModal = () => {
@@ -356,8 +595,12 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const handleConfirmCharge = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeChargeItem) return;
-    const qty = parseFloat(chargeAmount);
-    if (!Number.isFinite(qty) || qty <= 0) return;
+    const qty = parseFlexibleNumber(chargeAmount);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setChargeError('لطفاً یک عدد معتبر بزرگ‌تر از صفر برای مقدار شارژ وارد کنید.');
+      return;
+    }
+    setChargeError('');
     onChargeStock(activeChargeItem.id, qty, chargeNote);
     onNotify(
       'موجودی شارژ شد',
@@ -371,8 +614,12 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const handleConfirmCalibrate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCalibrateItem) return;
-    const exact = parseFloat(calibrateWeight);
-    if (!Number.isFinite(exact) || exact < 0) return;
+    const exact = parseFlexibleNumber(calibrateWeight);
+    if (!Number.isFinite(exact) || exact < 0) {
+      setCalibrateError('لطفاً یک عدد معتبر (صفر یا بزرگ‌تر) وارد کنید.');
+      return;
+    }
+    setCalibrateError('');
     onCalibrateStock(activeCalibrateItem.id, exact, calibrateNote);
     onNotify(
       exact === 0 ? 'موجودی کالا صفر شد' : 'وزن کالا کالیبره شد',
@@ -432,9 +679,36 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             ·
           </span>
           <span>
-            ناموجود (صفر):{' '}
+            ناموجود:{' '}
             <strong className="text-red-600">
               {toPersianDigits(stats.outOfStockCount)}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">
+            ·
+          </span>
+          <span>
+            دارای منجمد:{' '}
+            <strong className="text-sky-700">
+              {toPersianDigits(stats.frozenCount)}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">
+            ·
+          </span>
+          <span>
+            اولویت فروش:{' '}
+            <strong className="text-amber-700">
+              {toPersianDigits(stats.priorityCount)}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">
+            ·
+          </span>
+          <span>
+            فروش اورژانسی:{' '}
+            <strong className="text-rose-700">
+              {toPersianDigits(stats.emergencyCount)}
             </strong>
           </span>
           <span aria-hidden="true" className="text-slate-300">
@@ -486,9 +760,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         </div>
       )}
 
-      {/* Main Inventory Surface (Faithful to Reference Screenshot) */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-5 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        {/* Top Search & Action Controls Row (Search right, Create Alert & Reset Warehouse left in RTL) */}
+      {/* Main Inventory Controls & Product Cards Container */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        {/* Top Search & Action Controls Row */}
         <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -496,7 +770,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="عنوان محصول را وارد کنید"
+              placeholder="عنوان محصول یا گروه را جستجو کنید..."
               aria-label="جستجوی عنوان محصول"
               className="w-full h-11 pr-10 pl-9 text-sm bg-white border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:border-[#0f5864] focus:ring-2 focus:ring-[#0f5864]/15 transition-colors"
             />
@@ -533,7 +807,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
           </div>
         </div>
 
-        {/* Category Tabs Bar + Stock State Quick Toggle */}
+        {/* Category Tabs Bar + Stock State Quick Filter */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 overflow-x-auto pb-1.5 flex-1">
             {INVENTORY_CATEGORY_TABS.map((category) => {
@@ -545,7 +819,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   onClick={() => setSelectedCategory(category)}
                   className={`px-3.5 py-2 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-[#0f5864] text-white font-bold shadow-xs'
+                      ? 'bg-[#0f5864] text-white font-bold'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200/85 font-semibold'
                   }`}
                 >
@@ -555,8 +829,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             })}
           </div>
 
-          {/* Stock availability segmented filter */}
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start lg:self-auto shrink-0">
+          {/* Segmented Status Filter */}
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start lg:self-auto shrink-0">
             {(
               [
                 { id: 'all', label: 'همه' },
@@ -565,20 +839,44 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   id: 'out_of_stock',
                   label: `ناموجود (${toPersianDigits(stats.outOfStockCount)})`,
                 },
+                {
+                  id: 'frozen',
+                  label: `منجمد (${toPersianDigits(stats.frozenCount)})`,
+                },
+                {
+                  id: 'priority',
+                  label: `اولویت فروش (${toPersianDigits(stats.priorityCount)})`,
+                },
+                {
+                  id: 'emergency',
+                  label: `فروش اورژانسی (${toPersianDigits(stats.emergencyCount)})`,
+                },
               ] as Array<{ id: StockStatusFilter; label: string }>
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setStockFilter(opt.id)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
                   stockFilter === opt.id
                     ? opt.id === 'out_of_stock'
-                      ? 'bg-red-600 text-white shadow-xs'
-                      : 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-red-600 text-white'
+                      : opt.id === 'frozen'
+                        ? 'bg-sky-600 text-white'
+                        : opt.id === 'priority'
+                          ? 'bg-amber-600 text-white'
+                          : opt.id === 'emergency'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-white text-slate-900 shadow-xs'
                     : opt.id === 'out_of_stock'
                       ? 'text-red-700 hover:text-red-800'
-                      : 'text-slate-600 hover:text-slate-900'
+                      : opt.id === 'frozen'
+                        ? 'text-sky-700 hover:text-sky-800'
+                        : opt.id === 'priority'
+                          ? 'text-amber-700 hover:text-amber-800'
+                          : opt.id === 'emergency'
+                            ? 'text-rose-700 hover:text-rose-800'
+                            : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {opt.label}
@@ -587,267 +885,373 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
           </div>
         </div>
 
-        {/* Inventory Data Table */}
-        <div className="overflow-x-auto rounded-xl border border-slate-200/90">
-          <table className="w-full min-w-[980px] border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-200/75 text-slate-700 border-b border-slate-200">
-                <th className="text-right font-bold px-3.5 py-3.5 whitespace-nowrap">
-                  گروه محصول
-                </th>
-                <th className="text-right font-bold px-3.5 py-3.5 whitespace-nowrap min-w-[210px]">
-                  نام محصول
-                </th>
-                <th className="text-center font-bold px-2.5 py-3.5 whitespace-nowrap">
-                  قیمت
-                </th>
-                <th className="text-center font-bold px-2.5 py-3.5 whitespace-nowrap">
-                  وزن کل
-                </th>
-                <th className="text-center font-bold px-2.5 py-3.5 whitespace-nowrap">
-                  الویت فروش
-                </th>
-                <th className="text-center font-bold px-2 py-3.5 whitespace-nowrap">
-                  قیمت جدید
-                </th>
-                <th className="text-center font-bold px-1.5 py-3.5 whitespace-nowrap">
-                  عملیات
-                </th>
-                <th className="text-center font-bold px-2 py-3.5 whitespace-nowrap">
-                  وزن جدید
-                </th>
-                <th className="text-center font-bold px-2 py-3.5 whitespace-nowrap">
-                  الویت فروش
-                </th>
-                <th className="text-center font-bold px-3 py-3.5 whitespace-nowrap">
-                  مدیریت موجودی
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/80">
-              {filteredItems.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={10}
-                    className="px-6 py-12 text-center text-slate-500"
-                  >
-                    <p className="text-sm font-semibold text-slate-700 mb-2">
-                      هیچ کالایی با فیلتر انتخاب‌شده یافت نشد.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSelectedCategory('همه اقلام');
-                        setStockFilter('all');
-                      }}
-                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-[#0f5864] bg-[#0f5864]/10 hover:bg-[#0f5864] hover:text-white transition-colors"
-                    >
-                      نمایش همه اقلام
-                    </button>
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item, idx) => {
-                  const draft = getDraft(item);
-                  const isZeroStock = item.totalWeight <= 0;
-                  const isEven = idx % 2 === 1;
-                  const isSaved = justSavedId === item.id;
+        {/* Product Cards Grid */}
+        {filteredItems.length === 0 ? (
+          <div className="py-14 px-6 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
+            <p className="text-sm font-semibold text-slate-700 mb-3">
+              هیچ کالایی با فیلتر انتخاب‌شده یافت نشد.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('همه اقلام');
+                setStockFilter('all');
+              }}
+              className="px-4 py-2 rounded-lg text-xs font-bold text-[#0f5864] bg-[#0f5864]/10 hover:bg-[#0f5864] hover:text-white transition-colors"
+            >
+              نمایش همه اقلام
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 items-start">
+            {filteredItems.map((item) => {
+              const isZeroStock = item.totalWeight <= 0;
+              const isExpanded = expandedItemId === item.id;
+              const isPriceEditorOpen = priceEditorItemId === item.id;
+              const priorityInfo = item.salesPriorityLevel
+                ? getPriorityStyle(item.salesPriorityLevel)
+                : null;
+              const hasEmergencySale = Boolean(item.emergencySale?.active);
 
-                  const handleKeyDownSave = (
-                    e: React.KeyboardEvent<HTMLInputElement>
-                  ) => {
-                    if (e.key === 'Enter') {
+              return (
+                <article
+                  key={item.id}
+                  onClick={() => handleToggleCard(item.id)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
-                      handleSaveRow(item);
+                      handleToggleCard(item.id);
                     }
-                  };
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isExpanded}
+                  className={`group rounded-xl border p-4 text-right transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] ${
+                    isExpanded
+                      ? 'bg-slate-50/70 border-[#0f5864]/55'
+                      : hasEmergencySale
+                        ? 'bg-white border-rose-300/90 hover:border-rose-400'
+                        : isZeroStock
+                          ? 'bg-white border-red-200 hover:border-red-300'
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/35'
+                  }`}
+                >
+                  {/* Card Top: Quiet Group Metadata + Product Name + Expand Chevron */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-600">
+                          {item.group}
+                        </span>
+                        {item.hasFrozen && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">
+                              ·
+                            </span>
+                            <span className="font-bold text-sky-700 inline-flex items-center gap-1">
+                              <Snowflake className="w-3 h-3 shrink-0" />
+                              منجمد دارد
+                            </span>
+                          </>
+                        )}
+                        {hasEmergencySale && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">
+                              ·
+                            </span>
+                            <span className="font-bold text-rose-700 inline-flex items-center gap-1">
+                              <Flame className="w-3 h-3 shrink-0" />
+                              فروش اورژانسی
+                            </span>
+                          </>
+                        )}
+                      </div>
 
-                  return (
-                    <tr
-                      key={item.id}
-                      className={`transition-colors ${
-                        isEven
-                          ? 'bg-slate-100/75 hover:bg-slate-200/50'
-                          : 'bg-white hover:bg-slate-50/90'
+                      <h2 className="text-[15px] font-bold text-slate-900 leading-snug">
+                        {item.name}
+                      </h2>
+
+                      {isZeroStock && (
+                        <div className="text-[11px] font-bold text-red-600 inline-flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>ناموجود — آلارم فروش فعال</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <span
+                      aria-hidden="true"
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-150 ${
+                        isExpanded
+                          ? 'bg-[#0f5864] text-white rotate-180'
+                          : 'text-slate-400 group-hover:text-slate-700 group-hover:bg-slate-100'
                       }`}
                     >
-                      {/* گروه محصول */}
-                      <td className="px-3.5 py-2.5 font-semibold text-slate-700 whitespace-nowrap">
-                        {item.group}
-                      </td>
+                      <ChevronDown className="w-4 h-4" />
+                    </span>
+                  </div>
 
-                      {/* نام محصول */}
-                      <td className="px-3.5 py-2.5">
-                        <div className="font-bold text-slate-900 leading-snug">
-                          {item.name}
-                        </div>
-                        {isZeroStock && (
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px]">
-                            <span className="font-bold text-red-600 inline-flex items-center gap-1">
-                              <AlertTriangle className="w-3 h-3 shrink-0" />
-                              ناموجود (آلارم فروش فعال)
-                            </span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* قیمت */}
-                      <td className="px-2.5 py-2.5 text-center tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                  {/* Card Core Metrics: Row 1 (Price | Current Weight) */}
+                  <div className="mt-3.5 pt-3 border-t border-slate-200/80 grid grid-cols-2 gap-3 items-center">
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-slate-500">قیمت (ریال)</div>
+                      <div className="text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums mt-0.5 truncate">
                         {formatInt(item.price)}
-                      </td>
+                      </div>
+                    </div>
 
-                      {/* وزن کل */}
-                      <td className="px-2.5 py-2.5 text-center tabular-nums whitespace-nowrap">
-                        <span
-                          className={`font-bold ${
-                            isZeroStock ? 'text-red-600' : 'text-slate-900'
+                    <div className="min-w-0 border-r border-slate-200/80 pr-3">
+                      <div className="text-[11px] text-slate-500">وزن کل انبار</div>
+                      <div
+                        className={`text-xs sm:text-[13px] font-bold tabular-nums mt-0.5 truncate ${
+                          isZeroStock ? 'text-red-600' : 'text-slate-900'
+                        }`}
+                      >
+                        {formatKg(item.totalWeight)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card Quick Sales Controls: Row 2 (اولویت فروش | فروش اورژانسی) */}
+                  <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 grid grid-cols-2 gap-2 items-stretch">
+                    {/* اولویت فروش */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openPriorityModal(item);
+                      }}
+                      title="کلیک برای تعیین سطح اولویت فروش و وزن مستقل آن"
+                      className={`text-right rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] ${
+                        priorityInfo
+                          ? 'bg-amber-50/60 border-amber-200/90 hover:border-amber-300'
+                          : 'bg-slate-50/70 border-slate-200/80 hover:border-[#0f5864]/45 hover:bg-[#0f5864]/5'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                        <span className="truncate font-semibold">اولویت فروش</span>
+                        <Flag
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            priorityInfo ? priorityInfo.textClass : 'text-slate-400'
                           }`}
-                        >
-                          {formatKg(item.totalWeight)}
-                        </span>
-                      </td>
-
-                      {/* الویت فروش */}
-                      <td className="px-2.5 py-2.5 text-center tabular-nums font-semibold text-slate-700 whitespace-nowrap">
-                        {formatKg(item.salesPriority)}
-                      </td>
-
-                      {/* قیمت جدید */}
-                      <td className="px-1.5 py-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="10000"
-                          dir="ltr"
-                          aria-label={`قیمت جدید ${item.name}`}
-                          value={draft.price}
-                          onChange={(e) =>
-                            setDraftField(item, 'price', e.target.value)
-                          }
-                          onKeyDown={handleKeyDownSave}
-                          className="w-[88px] h-9 px-2 text-center text-xs font-semibold tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#0f5864] focus:ring-1 focus:ring-[#0f5864]/30"
                         />
-                      </td>
+                      </div>
+                      <div className="mt-1 text-xs font-bold tabular-nums truncate">
+                        {priorityInfo ? (
+                          <span className={priorityInfo.textClass}>
+                            {priorityInfo.shortLabel}
+                            {item.salesPriority > 0
+                              ? ` · ${formatKg(item.salesPriority)}`
+                              : ''}
+                          </span>
+                        ) : item.salesPriority > 0 ? (
+                          <span className="text-slate-700">
+                            {formatKg(item.salesPriority)}
+                          </span>
+                        ) : (
+                          <span className="text-[#0f5864] font-semibold">
+                            تعیین اولویت
+                          </span>
+                        )}
+                      </div>
+                    </button>
 
-                      {/* دکمه ویرایش */}
-                      <td className="px-1.5 py-2 text-center">
+                    {/* فروش اورژانسی */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEmergencyModal(item);
+                      }}
+                      title="کلیک برای ثبت یا مدیریت فروش اورژانسی این کالا"
+                      className={`text-right rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 ${
+                        hasEmergencySale
+                          ? 'bg-rose-50/80 border-rose-200 hover:border-rose-300'
+                          : 'bg-slate-50/70 border-slate-200/80 hover:border-rose-300 hover:bg-rose-50/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                        <span className="truncate font-semibold">فروش اورژانسی</span>
+                        <Flame
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            hasEmergencySale ? 'text-rose-600' : 'text-slate-400'
+                          }`}
+                        />
+                      </div>
+                      <div className="mt-1 text-xs font-bold tabular-nums truncate">
+                        {hasEmergencySale && item.emergencySale ? (
+                          <span className="text-rose-700">
+                            فعال · {formatKg(item.emergencySale.weightKg)}
+                          </span>
+                        ) : (
+                          <span className="text-rose-700/85 font-semibold">
+                            ثبت اورژانسی
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Expanded Actions Tray (Revealed on Card Click) */}
+                  {isExpanded && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-3"
+                    >
+                      {/* 6 Primary Product Action Buttons */}
+                      <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
-                          onClick={() => handleSaveRow(item)}
-                          className={`h-9 px-3 rounded-md text-xs font-bold border transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
-                            isSaved
-                              ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'
+                          onClick={() => openEditModal(item)}
+                          className="h-10 px-2.5 rounded-lg border border-slate-200 bg-white hover:border-[#0f5864] hover:text-[#0f5864] text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <Pencil className="w-3.5 h-3.5 shrink-0" />
+                          <span>ویرایش</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={Boolean(item.hasFrozen)}
+                          onClick={() => handleToggleFrozenClick(item)}
+                          className={`h-10 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                            item.hasFrozen
+                              ? 'bg-sky-600 text-white border-sky-600 hover:bg-sky-700'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-sky-400 hover:text-sky-700'
                           }`}
                         >
-                          {isSaved ? (
-                            <>
-                              <Check className="w-3.5 h-3.5" />
-                              ثبت شد
-                            </>
-                          ) : (
-                            'ویرایش'
-                          )}
+                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                          <span>{item.hasFrozen ? 'منجمد دارد' : 'منجمد'}</span>
                         </button>
-                      </td>
 
-                      {/* وزن جدید */}
-                      <td className="px-1.5 py-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.5"
-                          dir="ltr"
-                          placeholder={String(item.totalWeight)}
-                          aria-label={`وزن جدید ${item.name}`}
-                          value={draft.totalWeight}
-                          onChange={(e) =>
-                            setDraftField(item, 'totalWeight', e.target.value)
-                          }
-                          onKeyDown={handleKeyDownSave}
-                          className="w-[68px] h-9 px-2 text-center text-xs font-semibold tabular-nums bg-white border border-slate-200 rounded-md placeholder:text-slate-300 focus:outline-none focus:border-[#0f5864] focus:ring-1 focus:ring-[#0f5864]/30"
-                        />
-                      </td>
+                        <button
+                          type="button"
+                          onClick={() => openInlinePriceEditor(item)}
+                          className={`h-10 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                            isPriceEditorOpen
+                              ? 'bg-[#0f5864] text-white border-[#0f5864]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-[#0f5864] hover:text-[#0f5864]'
+                          }`}
+                        >
+                          <Banknote className="w-3.5 h-3.5 shrink-0" />
+                          <span>قیمت جدید</span>
+                        </button>
 
-                      {/* الویت فروش جدید */}
-                      <td className="px-1.5 py-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          dir="ltr"
-                          placeholder={String(item.salesPriority)}
-                          aria-label={`الویت فروش جدید ${item.name}`}
-                          value={draft.salesPriority}
-                          onChange={(e) =>
-                            setDraftField(item, 'salesPriority', e.target.value)
-                          }
-                          onKeyDown={handleKeyDownSave}
-                          className="w-[68px] h-9 px-2 text-center text-xs font-semibold tabular-nums bg-white border border-slate-200 rounded-md placeholder:text-slate-300 focus:outline-none focus:border-[#0f5864] focus:ring-1 focus:ring-[#0f5864]/30"
-                        />
-                      </td>
+                        <button
+                          type="button"
+                          onClick={() => openCalibrateModal(item)}
+                          className="h-10 px-2.5 rounded-lg border border-slate-200 bg-white hover:border-sky-500 hover:text-sky-700 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <Scale className="w-3.5 h-3.5 shrink-0" />
+                          <span>کالیبره</span>
+                        </button>
 
-                      {/* دکمه‌های کالیبره / شارژ / تاریخچه */}
-                      <td className="px-2.5 py-2">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openCalibrateModal(item)}
-                            className="h-9 px-2.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-colors whitespace-nowrap"
-                          >
-                            کالیبره
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openChargeModal(item)}
-                            className="h-9 px-2.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-colors whitespace-nowrap"
-                          >
-                            شارژ
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setHistoryItemId(item.id)}
-                            className="h-9 px-2.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-colors whitespace-nowrap"
-                          >
-                            تاریخچه
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                        <button
+                          type="button"
+                          onClick={() => openChargeModal(item)}
+                          className="h-10 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>شارژ</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setHistoryItemId(item.id)}
+                          className="h-10 px-2.5 rounded-lg border border-slate-200 bg-white hover:border-slate-400 hover:text-slate-900 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <History className="w-3.5 h-3.5 shrink-0" />
+                          <span>تاریخچه</span>
+                        </button>
+                      </div>
+
+                      {/* Inline Quick New Price Form (Opens when clicking "قیمت جدید") */}
+                      {isPriceEditorOpen && (
+                        <form
+                          noValidate
+                          onSubmit={(e) => handleSaveInlinePrice(e, item)}
+                          className="pt-2.5 border-t border-slate-200/80 space-y-2"
+                        >
+                          <label className="block text-[11px] font-bold text-slate-700">
+                            قیمت جدید (ریال)
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              autoFocus
+                              dir="ltr"
+                              value={inlinePriceValue}
+                              onChange={(e) => {
+                                setInlinePriceValue(e.target.value);
+                                if (inlinePriceError) setInlinePriceError('');
+                              }}
+                              placeholder={String(item.price)}
+                              aria-label={`قیمت جدید ${item.name}`}
+                              className="flex-1 min-w-0 h-10 px-3 text-left text-xs font-bold tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                            />
+                            <button
+                              type="submit"
+                              className="h-10 px-3.5 rounded-lg bg-[#0f5864] hover:bg-[#0b434d] text-white text-xs font-bold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span>ثبت</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPriceEditorItemId(null);
+                                setInlinePriceError('');
+                              }}
+                              aria-label="بستن ویرایش قیمت"
+                              className="h-10 w-10 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 inline-flex items-center justify-center shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                          {inlinePriceError && (
+                            <p className="text-[11px] font-bold text-red-600">
+                              {inlinePriceError}
+                            </p>
+                          )}
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
-      {/* ==================== MODAL: شارژ موجودی ==================== */}
-      {activeChargeItem && (
+      {/* ==================== MODAL: اولویت فروش ==================== */}
+      {activePriorityItem && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`شارژ موجودی ${activeChargeItem.name}`}
+          aria-label={`اولویت فروش ${activePriorityItem.name}`}
           className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setChargeItemId(null);
+            if (e.target === e.currentTarget) setPriorityItemId(null);
           }}
         >
           <form
-            onSubmit={handleConfirmCharge}
+            noValidate
+            onSubmit={handleConfirmPriority}
             className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
+                <Flag className="w-4 h-4 text-amber-600 shrink-0" />
                 <h2 className="text-sm font-bold text-slate-900 truncate">
-                  شارژ موجودی — {activeChargeItem.name}
+                  اولویت فروش — {activePriorityItem.name}
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setChargeItemId(null)}
+                onClick={() => setPriorityItemId(null)}
                 aria-label="بستن"
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/70"
               >
@@ -856,42 +1260,221 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             </div>
 
             <div className="p-5 space-y-4 text-xs">
-              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 tabular-nums">
-                <span className="text-slate-600">موجودی فعلی انبار:</span>
-                <strong
-                  className={
-                    activeChargeItem.totalWeight <= 0
-                      ? 'text-red-600 text-sm'
-                      : 'text-slate-900 text-sm'
-                  }
+              {/* Info strip reminding weight independence */}
+              <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="flex items-center justify-between tabular-nums">
+                  <span className="text-slate-600">وزن فعلی انبار (مستقل):</span>
+                  <strong className="text-slate-900">
+                    {formatKg(activePriorityItem.totalWeight)}
+                  </strong>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  وزن اولویت فروش کاملاً جدا از موجودی فعلی انبار است و هیچ تغییری در وزن کل ایجاد نمی‌کند.
+                </p>
+              </div>
+
+              {/* Priority Rank Selector: 1 | 2 | 3 */}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">
+                  انتخاب سطح اولویت فروش
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {([1, 2, 3] as SalesPriorityLevel[]).map((lvl) => {
+                    const style = getPriorityStyle(lvl);
+                    const isSelected = priorityLevel === lvl;
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => setPriorityLevel(lvl)}
+                        className={`py-2.5 px-2 rounded-xl border text-center transition-colors ${
+                          isSelected
+                            ? style.activeBtnClass
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{style.label}</div>
+                        <div
+                          className={`text-[10px] mt-0.5 ${
+                            isSelected ? 'text-white/85' : 'text-slate-500'
+                          }`}
+                        >
+                          {lvl === 1 ? 'فوری' : lvl === 2 ? 'متوسط' : 'عادی'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Independent Sales Priority Weight Input */}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">
+                  وزن اولویت فروش (کیلوگرم — جدا از وزن فعلی)
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  dir="ltr"
+                  placeholder="مثلاً: 30 یا 15.5"
+                  value={priorityWeight}
+                  onChange={(e) => {
+                    setPriorityWeight(e.target.value);
+                    if (priorityError) setPriorityError('');
+                  }}
+                  className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                />
+                {priorityError && (
+                  <p className="text-[11px] font-bold text-red-600">
+                    {priorityError}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {[10, 20, 30, 50, 100].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setPriorityWeight(String(preset));
+                        setPriorityError('');
+                      }}
+                      className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-600 hover:text-white transition-colors tabular-nums"
+                    >
+                      {toPersianDigits(preset)} کیلو
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Optional Note */}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">
+                  توضیحات اولویت فروش (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  value={priorityNote}
+                  onChange={(e) => setPriorityNote(e.target.value)}
+                  placeholder="مثلاً: فروش فوری پارت صبح تا ظهر..."
+                  className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+              {activePriorityItem.salesPriorityLevel ||
+              activePriorityItem.salesPriority > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleClearPriority}
+                  className="px-3 py-2 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                 >
-                  {formatKg(activeChargeItem.totalWeight)}
-                </strong>
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>حذف اولویت</span>
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPriorityItemId(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors whitespace-nowrap"
+                >
+                  ثبت اولویت فروش
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== MODAL: فروش اورژانسی ==================== */}
+      {activeEmergencyItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`فروش اورژانسی ${activeEmergencyItem.name}`}
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEmergencyItemId(null);
+          }}
+        >
+          <form
+            noValidate
+            onSubmit={handleConfirmEmergency}
+            className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-3.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 text-rose-900">
+                <Flame className="w-4 h-4 text-rose-600 shrink-0" />
+                <h2 className="text-sm font-bold truncate">
+                  فروش اورژانسی — {activeEmergencyItem.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmergencyItemId(null)}
+                aria-label="بستن"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-rose-700 hover:bg-rose-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 tabular-nums">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">موجودی فعلی انبار:</span>
+                  <strong className="text-slate-900">
+                    {formatKg(activeEmergencyItem.totalWeight)}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">قیمت پایه فعلی:</span>
+                  <strong className="text-slate-900">
+                    {formatInt(activeEmergencyItem.price)} ریال
+                  </strong>
+                </div>
               </div>
 
               <div className="space-y-1.5">
                 <label className="block font-bold text-slate-700">
-                  مقدار افزایش موجودی (کیلوگرم)
+                  وزن فروش اورژانسی (کیلوگرم)
                 </label>
                 <input
-                  type="number"
-                  step="0.5"
-                  min="0.1"
-                  required
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
                   dir="ltr"
-                  value={chargeAmount}
-                  onChange={(e) => setChargeAmount(e.target.value)}
-                  className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  placeholder="مثلاً: 20 یا 12.5"
+                  value={emergencyWeight}
+                  onChange={(e) => {
+                    setEmergencyWeight(e.target.value);
+                    if (emergencyError) setEmergencyError('');
+                  }}
+                  className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600"
                 />
-                <div className="flex items-center gap-1.5 pt-1">
-                  {[10, 25, 50, 100].map((preset) => (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {[5, 10, 20, 30, 50].map((preset) => (
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setChargeAmount(String(preset))}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-600 hover:text-white transition-colors tabular-nums"
+                      onClick={() => {
+                        setEmergencyWeight(String(preset));
+                        setEmergencyError('');
+                      }}
+                      className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white transition-colors tabular-nums"
                     >
-                      +{toPersianDigits(preset)} کیلو
+                      {toPersianDigits(preset)} کیلو
                     </button>
                   ))}
                 </div>
@@ -899,79 +1482,102 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
               <div className="space-y-1.5">
                 <label className="block font-bold text-slate-700">
-                  توضیحات شارژ (اختیاری)
+                  قیمت فروش اورژانسی — ریال (اختیاری)
                 </label>
                 <input
                   type="text"
-                  value={chargeNote}
-                  onChange={(e) => setChargeNote(e.target.value)}
-                  placeholder="مثلاً: ورود بار جدید کشتارگاه صبح..."
-                  className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder={`در صورت خالی بودن: ${activeEmergencyItem.price}`}
+                  value={emergencySpecialPrice}
+                  onChange={(e) => {
+                    setEmergencySpecialPrice(e.target.value);
+                    if (emergencyError) setEmergencyError('');
+                  }}
+                  className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600"
                 />
               </div>
 
-              {Number.isFinite(parseFloat(chargeAmount)) &&
-                parseFloat(chargeAmount) > 0 && (
-                  <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between tabular-nums">
-                    <span>موجودی نهایی پس از شارژ:</span>
-                    <strong className="text-sm">
-                      {formatKg(
-                        Number(
-                          (
-                            activeChargeItem.totalWeight +
-                            parseFloat(chargeAmount)
-                          ).toFixed(2)
-                        )
-                      )}
-                    </strong>
-                  </div>
-                )}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">
+                  علت / توضیحات فروش اورژانسی (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  value={emergencyNote}
+                  onChange={(e) => setEmergencyNote(e.target.value)}
+                  placeholder="مثلاً: نیاز به خروج سریع بار تا پایان امروز..."
+                  className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600"
+                />
+              </div>
+
+              {emergencyError && (
+                <p className="text-[11px] font-bold text-red-600">
+                  {emergencyError}
+                </p>
+              )}
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setChargeItemId(null)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100"
-              >
-                انصراف
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors"
-              >
-                ثبت شارژ موجودی
-              </button>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+              {activeEmergencyItem.emergencySale?.active ? (
+                <button
+                  type="button"
+                  onClick={handleCancelEmergency}
+                  className="px-3 py-2 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>لغو اورژانسی</span>
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEmergencyItemId(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition-colors whitespace-nowrap"
+                >
+                  ثبت فروش اورژانسی
+                </button>
+              </div>
             </div>
           </form>
         </div>
       )}
 
-      {/* ==================== MODAL: کالیبره وزن ==================== */}
-      {activeCalibrateItem && (
+      {/* ==================== MODAL: ویرایش مشخصات کالا ==================== */}
+      {activeEditItem && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`کالیبره وزن ${activeCalibrateItem.name}`}
+          aria-label={`ویرایش ${activeEditItem.name}`}
           className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setCalibrateItemId(null);
+            if (e.target === e.currentTarget) setEditItemId(null);
           }}
         >
           <form
-            onSubmit={handleConfirmCalibrate}
+            noValidate
+            onSubmit={handleConfirmEdit}
             className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Scale className="w-4 h-4 text-[#0f5864] shrink-0" />
+                <Pencil className="w-4 h-4 text-[#0f5864] shrink-0" />
                 <h2 className="text-sm font-bold text-slate-900 truncate">
-                  کالیبره موجودی — {activeCalibrateItem.name}
+                  ویرایش کالا — {activeEditItem.name}
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setCalibrateItemId(null)}
+                onClick={() => setEditItemId(null)}
                 aria-label="بستن"
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/70"
               >
@@ -980,82 +1586,338 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             </div>
 
             <div className="p-5 space-y-4 text-xs">
-              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 tabular-nums">
-                <span className="text-slate-600">موجودی ثبت‌شده فعلی:</span>
-                <strong className="text-slate-900 text-sm">
-                  {formatKg(activeCalibrateItem.totalWeight)}
-                </strong>
-              </div>
-
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700">
-                    وزن واقعی جدید (کیلوگرم)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCalibrateWeight('0');
-                      setCalibrateNote('صفر شدن موجودی پس از انبارگردانی');
-                    }}
-                    className="text-[11px] font-bold text-red-600 hover:text-red-700 underline underline-offset-2"
-                  >
-                    صفر کردن موجودی (۰ کیلو)
-                  </button>
-                </div>
+                <label className="block font-bold text-slate-700">
+                  نام محصول
+                </label>
                 <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  required
-                  dir="ltr"
-                  value={calibrateWeight}
-                  onChange={(e) => setCalibrateWeight(e.target.value)}
-                  className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  type="text"
+                  autoFocus
+                  value={editName}
+                  onChange={(e) => {
+                    setEditName(e.target.value);
+                    if (editError) setEditError('');
+                  }}
+                  className="w-full h-10 px-3 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block font-bold text-slate-700">
-                  علت کالیبره / انبارگردانی
+                  گروه محصول
                 </label>
                 <input
                   type="text"
-                  value={calibrateNote}
-                  onChange={(e) => setCalibrateNote(e.target.value)}
-                  placeholder="مثلاً: افت وزنی سردخانه یا شمارش مجدد باسکول..."
-                  className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  value={editGroup}
+                  onChange={(e) => {
+                    setEditGroup(e.target.value);
+                    if (editError) setEditError('');
+                  }}
+                  className="w-full h-10 px-3 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
                 />
               </div>
 
-              {parseFloat(calibrateWeight) === 0 && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-900 flex items-start gap-2 leading-relaxed">
-                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                  <span>
-                    با صفر شدن موجودی، هنگام انتخاب این کالا در پنل کارشناسان فروش، آلارم عدم تضمین تامین نمایش داده خواهد شد.
-                  </span>
-                </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">
+                  قیمت پایه (ریال)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={editPrice}
+                  onChange={(e) => {
+                    setEditPrice(e.target.value);
+                    if (editError) setEditError('');
+                  }}
+                  className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                />
+              </div>
+
+              {editError && (
+                <p className="text-[11px] font-bold text-red-600">{editError}</p>
               )}
             </div>
 
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setCalibrateItemId(null)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100"
+                onClick={() => setEditItemId(null)}
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
               >
                 انصراف
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors"
+                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors whitespace-nowrap"
               >
-                ثبت وزن کالیبره
+                ذخیره تغییرات
               </button>
             </div>
           </form>
         </div>
       )}
+
+      {/* ==================== MODAL: شارژ موجودی ==================== */}
+      {activeChargeItem && (() => {
+        const parsedChargeQty = parseFlexibleNumber(chargeAmount);
+        const isChargeValid = Number.isFinite(parsedChargeQty) && parsedChargeQty > 0;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`شارژ موجودی ${activeChargeItem.name}`}
+            className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setChargeItemId(null);
+            }}
+          >
+            <form
+              noValidate
+              onSubmit={handleConfirmCharge}
+              className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <h2 className="text-sm font-bold text-slate-900 truncate">
+                    شارژ موجودی — {activeChargeItem.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChargeItemId(null)}
+                  aria-label="بستن"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/70"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 tabular-nums">
+                  <span className="text-slate-600">موجودی فعلی انبار:</span>
+                  <strong
+                    className={
+                      activeChargeItem.totalWeight <= 0
+                        ? 'text-red-600 text-sm'
+                        : 'text-slate-900 text-sm'
+                    }
+                  >
+                    {formatKg(activeChargeItem.totalWeight)}
+                  </strong>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-slate-700">
+                    مقدار افزایش موجودی (کیلوگرم)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoFocus
+                    dir="ltr"
+                    placeholder="مثلاً: 25 یا 12.5"
+                    value={chargeAmount}
+                    onChange={(e) => {
+                      setChargeAmount(e.target.value);
+                      if (chargeError) setChargeError('');
+                    }}
+                    className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  />
+                  {chargeError && (
+                    <p className="text-[11px] font-bold text-red-600">
+                      {chargeError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {[10, 25, 50, 100].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setChargeAmount(String(preset));
+                          setChargeError('');
+                        }}
+                        className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-600 hover:text-white transition-colors tabular-nums"
+                      >
+                        +{toPersianDigits(preset)} کیلو
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-slate-700">
+                    توضیحات شارژ (اختیاری)
+                  </label>
+                  <input
+                    type="text"
+                    value={chargeNote}
+                    onChange={(e) => setChargeNote(e.target.value)}
+                    placeholder="مثلاً: ورود بار جدید کشتارگاه صبح..."
+                    className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  />
+                </div>
+
+                {isChargeValid && (
+                  <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between tabular-nums">
+                    <span>موجودی نهایی پس از شارژ:</span>
+                    <strong className="text-sm">
+                      {formatKg(
+                        Number(
+                          (
+                            activeChargeItem.totalWeight + parsedChargeQty
+                          ).toFixed(2)
+                        )
+                      )}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setChargeItemId(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors whitespace-nowrap"
+                >
+                  ثبت شارژ موجودی
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
+
+      {/* ==================== MODAL: کالیبره وزن ==================== */}
+      {activeCalibrateItem && (() => {
+        const parsedCalibrate = parseFlexibleNumber(calibrateWeight);
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`کالیبره وزن ${activeCalibrateItem.name}`}
+            className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setCalibrateItemId(null);
+            }}
+          >
+            <form
+              noValidate
+              onSubmit={handleConfirmCalibrate}
+              className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Scale className="w-4 h-4 text-[#0f5864] shrink-0" />
+                  <h2 className="text-sm font-bold text-slate-900 truncate">
+                    کالیبره موجودی — {activeCalibrateItem.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCalibrateItemId(null)}
+                  aria-label="بستن"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/70"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 tabular-nums">
+                  <span className="text-slate-600">موجودی ثبت‌شده فعلی:</span>
+                  <strong className="text-slate-900 text-sm">
+                    {formatKg(activeCalibrateItem.totalWeight)}
+                  </strong>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-700">
+                      وزن واقعی جدید (کیلوگرم)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCalibrateWeight('0');
+                        setCalibrateNote('صفر شدن موجودی پس از انبارگردانی');
+                        setCalibrateError('');
+                      }}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-700 underline underline-offset-2"
+                    >
+                      صفر کردن موجودی (۰ کیلو)
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoFocus
+                    dir="ltr"
+                    placeholder="مثلاً: 45 یا 0"
+                    value={calibrateWeight}
+                    onChange={(e) => {
+                      setCalibrateWeight(e.target.value);
+                      if (calibrateError) setCalibrateError('');
+                    }}
+                    className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  />
+                  {calibrateError && (
+                    <p className="text-[11px] font-bold text-red-600">
+                      {calibrateError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-slate-700">
+                    علت کالیبره / انبارگردانی
+                  </label>
+                  <input
+                    type="text"
+                    value={calibrateNote}
+                    onChange={(e) => setCalibrateNote(e.target.value)}
+                    placeholder="مثلاً: افت وزنی سردخانه یا شمارش مجدد باسکول..."
+                    className="w-full h-10 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                  />
+                </div>
+
+                {parsedCalibrate === 0 && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-900 flex items-start gap-2 leading-relaxed">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <span>
+                      با صفر شدن موجودی، هنگام انتخاب این کالا در پنل کارشناسان فروش، آلارم عدم تضمین تامین نمایش داده خواهد شد.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCalibrateItemId(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors whitespace-nowrap"
+                >
+                  ثبت وزن کالیبره
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* ==================== MODAL: تاریخچه ==================== */}
       {activeHistoryItem && (
@@ -1145,7 +2007,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               <button
                 type="button"
                 onClick={() => setHistoryItemId(null)}
-                className="px-4 py-2 rounded-lg text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100"
+                className="px-4 py-2 rounded-lg text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
               >
                 بستن
               </button>
@@ -1250,13 +2112,13 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAnnounceOpen(false)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100"
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
               >
                 انصراف
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors"
+                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors whitespace-nowrap"
               >
                 انتشار اعلان
               </button>
@@ -1294,7 +2156,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
             <div className="p-5 space-y-3 text-xs text-slate-700 leading-relaxed">
               <p>
-                با انتخاب <strong>«صفر کردن کل موجودی»</strong>، وزن کل و الویت فروش تمامی اقلام انبار روی <strong>۰ کیلو</strong> قرار می‌گیرد و هشدار عدم موجودی برای تمامی کالاها در پنل کارشناسان فروش فعال می‌شود.
+                با انتخاب <strong>«صفر کردن کل موجودی»</strong>، وزن کل انبار تمامی اقلام روی <strong>۰ کیلو</strong> قرار می‌گیرد (بدون تغییر در اولویت فروش) و هشدار عدم موجودی در پنل فروش فعال می‌شود.
               </p>
               <p className="text-slate-500">
                 همچنین می‌توانید موجودی اولیه نمونه را مجدداً بازیابی کنید.
@@ -1306,7 +2168,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 type="button"
                 onClick={() => {
                   onResetInventoryDemo();
-                  setDrafts({});
+                  setExpandedItemId(null);
+                  setPriceEditorItemId(null);
                   onNotify(
                     'موجودی نمونه بازیابی شد',
                     'موجودی اولیه تمامی اقلام انبار بازنشانی شد.',
@@ -1315,7 +2178,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   );
                   setResetWarehouseOpen(false);
                 }}
-                className="px-3.5 py-2 rounded-lg text-xs font-bold text-[#0f5864] bg-white border border-[#0f5864]/40 hover:bg-[#0f5864] hover:text-white transition-colors"
+                className="px-3.5 py-2 rounded-lg text-xs font-bold text-[#0f5864] bg-white border border-[#0f5864]/40 hover:bg-[#0f5864] hover:text-white transition-colors whitespace-nowrap"
               >
                 بازیابی موجودی نمونه
               </button>
@@ -1324,7 +2187,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setResetWarehouseOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100"
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
                 >
                   انصراف
                 </button>
@@ -1332,7 +2195,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   type="button"
                   onClick={() => {
                     onZeroAllWarehouse();
-                    setDrafts({});
+                    setExpandedItemId(null);
+                    setPriceEditorItemId(null);
                     onNotify(
                       'انبار ریست شد',
                       'موجودی تمامی اقلام انبار روی ۰ کیلو قرار گرفت.',
@@ -1341,7 +2205,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                     );
                     setResetWarehouseOpen(false);
                   }}
-                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition-colors"
+                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition-colors whitespace-nowrap"
                 >
                   صفر کردن کل موجودی
                 </button>
