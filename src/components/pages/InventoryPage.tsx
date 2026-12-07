@@ -65,11 +65,12 @@ interface InventoryPageProps {
   onNotify: (title: string, message: string, tag: string, type: ToastType) => void;
 }
 
+type InventoryTempTab = 'fresh' | 'frozen';
+
 type StockStatusFilter =
   | 'all'
   | 'in_stock'
   | 'out_of_stock'
-  | 'frozen'
   | 'priority'
   | 'emergency';
 
@@ -81,6 +82,14 @@ function normalizePersian(text: string): string {
     .replace(/ك/g, 'ک')
     .replace(/\u200c/g, ' ')
     .replace(/\s+/g, ' ');
+}
+
+function isFrozenProduct(item: InventoryItem): boolean {
+  return (
+    Boolean(item.isFrozenVariant) ||
+    normalizePersian(item.group).includes('منجمد') ||
+    normalizePersian(item.name).includes('منجمد')
+  );
 }
 
 function parseFlexibleNumber(raw: string): number {
@@ -182,6 +191,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   onDismissAnnouncement,
   onNotify,
 }) => {
+  const [activeTempTab, setActiveTempTab] = useState<InventoryTempTab>('fresh');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('همه اقلام');
   const [stockFilter, setStockFilter] = useState<StockStatusFilter>('all');
@@ -322,15 +332,28 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     resetWarehouseOpen,
   ]);
 
+  const { freshItems, frozenItems } = useMemo(() => {
+    const fresh: InventoryItem[] = [];
+    const frozen: InventoryItem[] = [];
+    for (const item of items) {
+      if (isFrozenProduct(item)) {
+        frozen.push(item);
+      } else {
+        fresh.push(item);
+      }
+    }
+    return { freshItems: fresh, frozenItems: frozen };
+  }, [items]);
+
+  const tabItems = activeTempTab === 'fresh' ? freshItems : frozenItems;
+
   const stats = useMemo(() => {
     let inStockCount = 0;
     let outOfStockCount = 0;
-    let frozenCount = 0;
     let priorityCount = 0;
     let emergencyCount = 0;
     let totalWarehouseKg = 0;
     for (const item of items) {
-      if (item.isFrozenVariant) frozenCount += 1;
       if (item.salesPriorityLevel) priorityCount += 1;
       if (item.emergencySale?.active) emergencyCount += 1;
       if (item.totalWeight > 0) {
@@ -342,18 +365,31 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     }
     return {
       total: items.length,
+      freshCount: freshItems.length,
+      frozenCount: frozenItems.length,
       inStockCount,
       outOfStockCount,
-      frozenCount,
       priorityCount,
       emergencyCount,
       totalWarehouseKg: Number(totalWarehouseKg.toFixed(2)),
     };
-  }, [items]);
+  }, [items, freshItems.length, frozenItems.length]);
+
+  const tabStats = useMemo(() => {
+    let outOfStockCount = 0;
+    let priorityCount = 0;
+    let emergencyCount = 0;
+    for (const item of tabItems) {
+      if (item.totalWeight <= 0) outOfStockCount += 1;
+      if (item.salesPriorityLevel) priorityCount += 1;
+      if (item.emergencySale?.active) emergencyCount += 1;
+    }
+    return { outOfStockCount, priorityCount, emergencyCount };
+  }, [tabItems]);
 
   const filteredItems = useMemo(() => {
     const q = normalizePersian(searchQuery);
-    const list = items.filter((item) => {
+    const list = tabItems.filter((item) => {
       if (selectedCategory !== 'همه اقلام') {
         const matchesCat =
           item.categories.includes(selectedCategory) ||
@@ -364,8 +400,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       if (stockFilter === 'in_stock' && item.totalWeight <= 0) return false;
       if (stockFilter === 'out_of_stock' && item.totalWeight > 0) return false;
-      if (stockFilter === 'frozen' && !item.isFrozenVariant && !item.hasFrozen)
-        return false;
       if (stockFilter === 'priority' && !item.salesPriorityLevel) return false;
       if (stockFilter === 'emergency' && !item.emergencySale?.active) return false;
 
@@ -384,7 +418,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     }
 
     return list;
-  }, [items, searchQuery, selectedCategory, stockFilter]);
+  }, [tabItems, searchQuery, selectedCategory, stockFilter]);
 
   const handleToggleCard = (itemId: string) => {
     setExpandedItemId((prev) => {
@@ -621,8 +655,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     onNotify(
       nextFrozen ? `محصول «${item.name} منجمد» ایجاد شد` : 'محصول منجمد حذف شد',
       nextFrozen
-        ? `کالای جدید «${item.name} منجمد» اضافه شد. اکنون می‌توانید با دکمه «تبدیل به منجمد» وزن را منتقل کنید.`
-        : `وضعیت منجمد «${item.name}» غیرفعال شد و کارت بدون موجودی آن حذف گردید.`,
+        ? `کالای جدید «${item.name} منجمد» در تب «منجمد» اضافه شد. محصول اصلی در تب «تازه» باقی می‌ماند و می‌توانید وزن آن را تبدیل به منجمد کنید.`
+        : `وضعیت منجمد «${item.name}» غیرفعال شد و کارت بدون موجودی آن از تب منجمد حذف گردید.`,
       'موجودی اقلام',
       nextFrozen ? 'success' : 'info'
     );
@@ -788,7 +822,16 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
             ·
           </span>
           <span>
-            دارای منجمد:{' '}
+            تازه:{' '}
+            <strong className="text-[#0f5864]">
+              {toPersianDigits(stats.freshCount)}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">
+            ·
+          </span>
+          <span>
+            منجمد:{' '}
             <strong className="text-sky-700">
               {toPersianDigits(stats.frozenCount)}
             </strong>
@@ -862,6 +905,62 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
       {/* Main Inventory Controls & Product Cards Container */}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        {/* Primary Fresh / Frozen Two-Tab Switcher */}
+        <div
+          role="tablist"
+          aria-label="تفکیک محصولات تازه و منجمد"
+          className="flex items-center gap-2 border-b border-slate-200 pb-3"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTempTab === 'fresh'}
+            onClick={() => {
+              setActiveTempTab('fresh');
+              setExpandedItemId(null);
+            }}
+            className={`h-10 px-5 rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+              activeTempTab === 'fresh'
+                ? 'bg-[#0f5864] text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+            }`}
+          >
+            <span>تازه</span>
+            <span
+              className={`text-[11px] tabular-nums ${
+                activeTempTab === 'fresh' ? 'text-white/85' : 'text-slate-500'
+              }`}
+            >
+              ({toPersianDigits(freshItems.length)})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTempTab === 'frozen'}
+            onClick={() => {
+              setActiveTempTab('frozen');
+              setExpandedItemId(null);
+            }}
+            className={`h-10 px-5 rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+              activeTempTab === 'frozen'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'bg-sky-50 text-sky-800 hover:bg-sky-100'
+            }`}
+          >
+            <Snowflake className="w-4 h-4 shrink-0" />
+            <span>منجمد</span>
+            <span
+              className={`text-[11px] tabular-nums ${
+                activeTempTab === 'frozen' ? 'text-white/85' : 'text-sky-700/80'
+              }`}
+            >
+              ({toPersianDigits(frozenItems.length)})
+            </span>
+          </button>
+        </div>
+
         {/* Top Search & Action Controls Row */}
         <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
           <div className="relative flex-1">
@@ -937,19 +1036,15 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 { id: 'in_stock', label: 'موجود' },
                 {
                   id: 'out_of_stock',
-                  label: `ناموجود (${toPersianDigits(stats.outOfStockCount)})`,
-                },
-                {
-                  id: 'frozen',
-                  label: `منجمد (${toPersianDigits(stats.frozenCount)})`,
+                  label: `ناموجود (${toPersianDigits(tabStats.outOfStockCount)})`,
                 },
                 {
                   id: 'priority',
-                  label: `اولویت فروش (${toPersianDigits(stats.priorityCount)})`,
+                  label: `اولویت فروش (${toPersianDigits(tabStats.priorityCount)})`,
                 },
                 {
                   id: 'emergency',
-                  label: `فروش اورژانسی (${toPersianDigits(stats.emergencyCount)})`,
+                  label: `فروش اورژانسی (${toPersianDigits(tabStats.emergencyCount)})`,
                 },
               ] as Array<{ id: StockStatusFilter; label: string }>
             ).map((opt) => (
@@ -961,22 +1056,18 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   stockFilter === opt.id
                     ? opt.id === 'out_of_stock'
                       ? 'bg-red-600 text-white'
-                      : opt.id === 'frozen'
-                        ? 'bg-sky-600 text-white'
-                        : opt.id === 'priority'
-                          ? 'bg-amber-600 text-white'
-                          : opt.id === 'emergency'
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-white text-slate-900 shadow-xs'
+                      : opt.id === 'priority'
+                        ? 'bg-amber-600 text-white'
+                        : opt.id === 'emergency'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-white text-slate-900 shadow-xs'
                     : opt.id === 'out_of_stock'
                       ? 'text-red-700 hover:text-red-800'
-                      : opt.id === 'frozen'
-                        ? 'text-sky-700 hover:text-sky-800'
-                        : opt.id === 'priority'
-                          ? 'text-amber-700 hover:text-amber-800'
-                          : opt.id === 'emergency'
-                            ? 'text-rose-700 hover:text-rose-800'
-                            : 'text-slate-600 hover:text-slate-900'
+                      : opt.id === 'priority'
+                        ? 'text-amber-700 hover:text-amber-800'
+                        : opt.id === 'emergency'
+                          ? 'text-rose-700 hover:text-rose-800'
+                          : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {opt.label}
@@ -987,21 +1078,46 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
         {/* Product Cards Grid */}
         {filteredItems.length === 0 ? (
-          <div className="py-14 px-6 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
-            <p className="text-sm font-semibold text-slate-700 mb-3">
-              هیچ کالایی با فیلتر انتخاب‌شده یافت نشد.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('همه اقلام');
-                setStockFilter('all');
-              }}
-              className="px-4 py-2 rounded-lg text-xs font-bold text-[#0f5864] bg-[#0f5864]/10 hover:bg-[#0f5864] hover:text-white transition-colors"
-            >
-              نمایش همه اقلام
-            </button>
+          <div className="py-14 px-6 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5">
+            {activeTempTab === 'frozen' && frozenItems.length === 0 ? (
+              <>
+                <p className="text-sm font-bold text-slate-700">
+                  هنوز هیچ محصول منجمدی ثبت نشده است.
+                </p>
+                <p className="text-xs text-slate-500">
+                  در تب «تازه» روی کارت محصول مورد نظر کلیک کنید و دکمه «منجمد» را فعال نمایید تا نسخه منجمد آن در این تب نمایش داده شود.
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTempTab('fresh')}
+                    className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors"
+                  >
+                    رفتن به تب تازه
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-slate-700">
+                  هیچ کالایی با فیلتر انتخاب‌شده در تب «
+                  {activeTempTab === 'fresh' ? 'تازه' : 'منجمد'}» یافت نشد.
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategory('همه اقلام');
+                      setStockFilter('all');
+                    }}
+                    className="px-4 py-2 rounded-lg text-xs font-bold text-[#0f5864] bg-[#0f5864]/10 hover:bg-[#0f5864] hover:text-white transition-colors"
+                  >
+                    نمایش همه اقلام این تب
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 items-start">
