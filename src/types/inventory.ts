@@ -1,5 +1,9 @@
 export type SalesPriorityLevel = 1 | 2 | 3;
 
+export type WeightAllocationSource = 'separate' | 'from_stock';
+
+export type InventoryProductType = 'normal' | 'combo' | 'aggregate';
+
 export type InventoryHistoryType =
   | 'edit'
   | 'charge'
@@ -30,12 +34,21 @@ export interface InventoryRestriction {
   note?: string;
 }
 
+export interface EmergencySaleLogEntry {
+  id: string;
+  salesRepName: string;
+  productName: string;
+  weightKg: number;
+  timestamp: string;
+}
+
 export interface EmergencySaleConfig {
   active: boolean;
   weightKg: number;
   specialPrice?: number;
   note?: string;
   createdAt: string;
+  salesLog?: EmergencySaleLogEntry[];
 }
 
 export interface InventoryItem {
@@ -46,6 +59,15 @@ export interface InventoryItem {
   price: number; // Rial per kg
   commission: number; // Rial per kg
   totalWeight: number; // kg available in warehouse
+  overheadPercent?: number; // درصد سرشاخه
+  deductionDayLimit?: number; // حد روز کسر
+  chargeDayLimit?: number; // حد روز شارژ
+  description?: string; // توضیحات
+  productType?: InventoryProductType; // عادی | ترکیبی | تجمیعی
+  isVisible?: boolean; // نمایش
+  visibleForSellers?: boolean; // نمایش برای فروشندگان
+  visibleForProduction?: boolean; // نمایش برای تولید
+  displayOrder?: number; // ترتیب نمایش
   salesPriority: number; // independent sales priority weight in kg (separate from totalWeight)
   salesPriorityLevel?: SalesPriorityLevel | null; // 1 | 2 | 3 priority rank
   emergencySale?: EmergencySaleConfig | null; // emergency sale configuration per product

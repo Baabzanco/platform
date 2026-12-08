@@ -197,6 +197,14 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
     [existingRows]
   );
 
+  const inventoryByName = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    for (const inv of inventoryItems) {
+      map.set(normalizePersian(inv.name), inv);
+    }
+    return map;
+  }, [inventoryItems]);
+
   const cartSummary = useMemo(() => {
     let totalWeight = 0;
     let totalAmount = 0;
@@ -455,6 +463,8 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                 {filteredItems.map((item) => {
                   const draft = getDraft(item);
                   const isZeroStock = item.totalWeight <= 0;
+                  const hasEmergency = Boolean(item.emergencySale?.active);
+                  const hasPriority = Boolean(item.salesPriorityLevel);
                   const existingWeight = existingWeightByProduct.get(
                     normalizePersian(item.name)
                   );
@@ -474,19 +484,29 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                     <div
                       key={item.id}
                       className={`rounded-lg border px-2.5 py-1.5 transition-colors ${
-                        isZeroStock
-                          ? 'bg-red-50/35 border-red-200/90'
-                          : existingWeight !== undefined
-                            ? 'bg-emerald-50/35 border-emerald-300/80'
-                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        hasEmergency
+                          ? 'bg-rose-50/75 border-rose-300 border-r-4 border-r-rose-500 hover:border-rose-400'
+                          : hasPriority
+                            ? 'bg-amber-50/75 border-amber-300 border-r-4 border-r-amber-500 hover:border-amber-400'
+                            : existingWeight !== undefined
+                              ? 'bg-emerald-50/35 border-emerald-300/80'
+                              : isZeroStock
+                                ? 'bg-red-50/35 border-red-200/90'
+                                : 'bg-white border-slate-200 hover:border-slate-300'
                       }`}
                     >
                       <div className={`flex flex-col gap-2 ${COLUMN_GRID_CLASS}`}>
                         {/* 1. عنوان محصول */}
                         <div className="min-w-0 flex items-start justify-between gap-2 sm:block">
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-900 leading-snug">
-                              {item.name}
+                            <div className="text-xs font-bold text-slate-900 leading-snug inline-flex items-start gap-1">
+                              {hasEmergency && (
+                                <Flame className="w-3.5 h-3.5 text-rose-600 fill-rose-500/20 shrink-0 mt-0.5" />
+                              )}
+                              {hasPriority && (
+                                <Flag className="w-3.5 h-3.5 text-amber-600 fill-amber-500/20 shrink-0 mt-0.5" />
+                              )}
+                              <span>{item.name}</span>
                             </div>
                             {(existingWeight !== undefined ||
                               item.salesPriorityLevel ||
@@ -499,14 +519,17 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                                 )}
                                 {item.salesPriorityLevel && (
                                   <span className="font-bold text-amber-700 inline-flex items-center gap-0.5">
-                                    <Flag className="w-2.5 h-2.5 shrink-0" />
+                                    <Flag className="w-2.5 h-2.5 shrink-0 fill-amber-500/25" />
                                     اولویت {toPersianDigits(item.salesPriorityLevel)}
+                                    {item.salesPriority > 0
+                                      ? ` (${formatKgFa(item.salesPriority)})`
+                                      : ''}
                                   </span>
                                 )}
                                 {item.emergencySale?.active && (
                                   <span className="font-bold text-rose-700 inline-flex items-center gap-0.5">
-                                    <Flame className="w-2.5 h-2.5 shrink-0" />
-                                    اورژانسی
+                                    <Flame className="w-2.5 h-2.5 shrink-0 fill-rose-500/25" />
+                                    فروش اورژانسی ({formatKgFa(item.emergencySale.weightKg)})
                                   </span>
                                 )}
                               </div>
@@ -655,43 +678,60 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                 </p>
               </div>
             ) : (
-              cartItems.map((row) => (
-                <div
-                  key={row.key}
-                  className="rounded-lg bg-white border border-slate-200 px-2.5 py-2 flex items-start justify-between gap-2"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-bold text-slate-900 leading-snug truncate">
-                      {row.productName}
-                    </div>
-                    <div className="text-[11px] text-slate-600 tabular-nums flex flex-wrap items-center gap-x-1.5">
-                      <span className="font-bold text-[#0f5864]">
-                        {formatKgFa(row.weight)}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300">
-                        ×
-                      </span>
-                      <span>{formatRial(row.price)}</span>
-                    </div>
-                    {row.lineTotal > 0 && (
-                      <div className="text-[11px] font-bold text-slate-800 tabular-nums">
-                        {formatRial(row.lineTotal)}
+              cartItems.map((row) => {
+                const matched = inventoryByName.get(normalizePersian(row.productName));
+                const rowEmergency = Boolean(matched?.emergencySale?.active);
+                const rowPriority = matched?.salesPriorityLevel ?? null;
+                return (
+                  <div
+                    key={row.key}
+                    className={`rounded-lg border px-2.5 py-2 flex items-start justify-between gap-2 ${
+                      rowEmergency
+                        ? 'bg-rose-50/70 border-rose-300 border-r-4 border-r-rose-500'
+                        : rowPriority
+                          ? 'bg-amber-50/70 border-amber-300 border-r-4 border-r-amber-500'
+                          : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs font-bold text-slate-900 leading-snug flex items-center gap-1 truncate">
+                        {rowEmergency && (
+                          <Flame className="w-3 h-3 text-rose-600 shrink-0" />
+                        )}
+                        {rowPriority && (
+                          <Flag className="w-3 h-3 text-amber-600 shrink-0" />
+                        )}
+                        <span className="truncate">{row.productName}</span>
                       </div>
+                      <div className="text-[11px] text-slate-600 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                        <span className="font-bold text-[#0f5864]">
+                          {formatKgFa(row.weight)}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">
+                          ×
+                        </span>
+                        <span>{formatRial(row.price)}</span>
+                      </div>
+                      {row.lineTotal > 0 && (
+                        <div className="text-[11px] font-bold text-slate-800 tabular-nums">
+                          {formatRial(row.lineTotal)}
+                        </div>
+                      )}
+                    </div>
+
+                    {onRemoveRow && row.rowId && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveRow(row.rowId!)}
+                        aria-label={`حذف ${row.productName} از سبد`}
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
-
-                  {onRemoveRow && row.rowId && (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveRow(row.rowId!)}
-                      aria-label={`حذف ${row.productName} از سبد`}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 

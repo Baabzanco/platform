@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { DailyCalendarBar, DayBadgeMetrics } from './components/DailyCalendarBar';
+import { EmergencySalesBanner } from './components/EmergencySalesBanner';
 import { OnlineBoardSidebar } from './components/OnlineBoardSidebar';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
@@ -163,6 +164,7 @@ export default function App() {
     convertFreshToFrozen,
     updateItemSalesPriority: updateInventorySalesPriority,
     updateItemEmergencySale: updateInventoryEmergencySale,
+    recordEmergencyProductSales,
     zeroAllWarehouseStock,
     addAnnouncement: addInventoryAnnouncement,
     dismissAnnouncement: dismissInventoryAnnouncement,
@@ -640,13 +642,16 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-[#f2f4f7] text-slate-900">
-      <Sidebar
-        activePage={activePage}
-        onSelectPage={handleSelectPage}
-        pendingCounts={pendingCountsByDept}
-        onRequestReset={() => setResetOpen(true)}
-      />
+    <div className="flex flex-col h-[100dvh] overflow-hidden bg-[#f2f4f7] text-slate-900">
+      <EmergencySalesBanner items={inventoryItems} />
+
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <Sidebar
+          activePage={activePage}
+          onSelectPage={handleSelectPage}
+          pendingCounts={pendingCountsByDept}
+          onRequestReset={() => setResetOpen(true)}
+        />
 
       <main className="print-container flex-1 overflow-y-auto px-3 py-3.5 pb-24 md:p-5 lg:p-6 md:pb-6">
         <div className="max-w-[1380px] mx-auto w-full flex flex-col gap-3.5 sm:gap-4">
@@ -925,6 +930,7 @@ export default function App() {
         announcements={inventoryAnnouncements}
         onDismissAnnouncement={dismissInventoryAnnouncement}
       />
+      </div>
 
       {/* Toasts */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -1150,6 +1156,7 @@ export default function App() {
         open={invoiceModalState.open}
         editingOrder={invoiceModalState.editingOrder}
         preselectedCustomer={invoiceModalState.preselectedCustomer ?? null}
+        defaultSalesRepName={currentUser?.fullName ?? 'امیر مرادصالح'}
         defaultDateKey={selectedDateKey}
         weekDays={weekDays}
         customers={customers}
@@ -1164,6 +1171,29 @@ export default function App() {
         }
         onCreateOrder={(input) => {
           createOrder(input);
+          const matchedCust = input.customerId
+            ? customers.find((c) => c.id === input.customerId)
+            : undefined;
+          const resolvedRep =
+            input.salesRepName?.trim() ||
+            matchedCust?.salesRep ||
+            currentUser?.fullName ||
+            'امیر مرادصالح';
+          const exhaustedEmergencyItems = recordEmergencyProductSales(
+            input.items.map((it) => ({
+              productName: it.productName,
+              weightKg: it.requestedWeight,
+            })),
+            resolvedRep
+          );
+          if (exhaustedEmergencyItems.length > 0) {
+            pushToast(
+              'سهمیه فروش اورژانسی تکمیل شد',
+              `مقدار فروش اورژانسی ${exhaustedEmergencyItems.join('، ')} به پایان رسید و از نوار فروش اورژانسی حذف شد.`,
+              'فروش اورژانسی',
+              'info'
+            );
+          }
           if (input.customerId) {
             const totalWeight = input.items.reduce(
               (sum, it) => sum + it.requestedWeight,
@@ -1194,9 +1224,25 @@ export default function App() {
         open={inPersonSaleModalOpen}
         defaultDateKey={selectedDateKey}
         weekDays={weekDays}
+        inventoryItems={inventoryItems}
         onClose={() => setInPersonSaleModalOpen(false)}
         onCreateSale={(input) => {
           createInPersonSale(input);
+          const exhaustedEmergencyItems = recordEmergencyProductSales(
+            input.items.map((it) => ({
+              productName: it.productName,
+              weightKg: it.weight,
+            })),
+            currentUser?.fullName ?? 'امیر مرادصالح'
+          );
+          if (exhaustedEmergencyItems.length > 0) {
+            pushToast(
+              'سهمیه فروش اورژانسی تکمیل شد',
+              `مقدار فروش اورژانسی ${exhaustedEmergencyItems.join('، ')} به پایان رسید و از نوار فروش اورژانسی حذف شد.`,
+              'فروش اورژانسی',
+              'info'
+            );
+          }
           if (input.deliveryDate !== selectedDateKey) {
             setSelectedDateKey(input.deliveryDate);
           }

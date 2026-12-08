@@ -5,6 +5,8 @@ import {
   Check,
   ChevronDown,
   FilePlus2,
+  Flag,
+  Flame,
   Plus,
   Search,
   Send,
@@ -19,6 +21,7 @@ import {
   DELIVERY_SLOTS,
   PRODUCT_CATALOG,
 } from '../../data/initialOrders';
+import { SALES_REPS } from '../../data/initialCustomers';
 import { CustomerRecord, CustomerStandingTier } from '../../types/customer';
 import { InventoryItem } from '../../types/inventory';
 import { CreateOrderInput, Order, ToastType } from '../../types/order';
@@ -259,6 +262,8 @@ const InvoiceProductCombobox: React.FC<InvoiceProductComboboxProps> = ({
               const isSelected = normalizePersian(opt.name) === normalizedQuery;
               const isHighlighted = index === activeIndex;
               const outOfStock = opt.stockWeight !== null && opt.stockWeight <= 0;
+              const hasEmergency = Boolean(opt.inventoryItem?.emergencySale?.active);
+              const priorityLevel = opt.inventoryItem?.salesPriorityLevel ?? null;
 
               return (
                 <button
@@ -270,11 +275,19 @@ const InvoiceProductCombobox: React.FC<InvoiceProductComboboxProps> = ({
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => handleChoose(opt)}
                   className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between gap-2 transition-colors ${
-                    isHighlighted
-                      ? outOfStock
-                        ? 'bg-red-50 text-red-900'
-                        : 'bg-[#0f5864]/10 text-[#0f5864]'
-                      : 'text-slate-800 hover:bg-slate-50'
+                    hasEmergency
+                      ? isHighlighted
+                        ? 'bg-rose-100 text-rose-950 border-r-4 border-r-rose-500'
+                        : 'bg-rose-50/70 text-rose-950 border-r-4 border-r-rose-500 hover:bg-rose-100/70'
+                      : priorityLevel
+                        ? isHighlighted
+                          ? 'bg-amber-100 text-amber-950 border-r-4 border-r-amber-500'
+                          : 'bg-amber-50/70 text-amber-950 border-r-4 border-r-amber-500 hover:bg-amber-100/70'
+                        : isHighlighted
+                          ? outOfStock
+                            ? 'bg-red-50 text-red-900'
+                            : 'bg-[#0f5864]/10 text-[#0f5864]'
+                          : 'text-slate-800 hover:bg-slate-50'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -282,13 +295,27 @@ const InvoiceProductCombobox: React.FC<InvoiceProductComboboxProps> = ({
                       {isSelected && (
                         <Check className="w-3.5 h-3.5 text-[#0f5864] shrink-0" />
                       )}
+                      {hasEmergency && (
+                        <Flame className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      )}
+                      {priorityLevel && (
+                        <Flag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      )}
                       <span className="truncate">{opt.name}</span>
                     </div>
-                    {opt.group && (
-                      <div className="text-[10px] text-slate-400 truncate">
-                        {opt.group}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
+                      {opt.group && <span className="truncate">{opt.group}</span>}
+                      {priorityLevel && (
+                        <span className="font-bold text-amber-700">
+                          اولویت {toPersianDigits(priorityLevel)}
+                        </span>
+                      )}
+                      {hasEmergency && (
+                        <span className="font-bold text-rose-700">
+                          فروش اورژانسی
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="text-left shrink-0 tabular-nums">
@@ -350,6 +377,7 @@ interface NewInvoiceModalProps {
   open: boolean;
   editingOrder: Order | null;
   preselectedCustomer?: CustomerRecord | null;
+  defaultSalesRepName?: string;
   defaultDateKey: string;
   weekDays: CalendarDayInfo[];
   customers: CustomerRecord[];
@@ -364,6 +392,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   open,
   editingOrder,
   preselectedCustomer = null,
+  defaultSalesRepName = SALES_REPS[0],
   defaultDateKey,
   weekDays,
   customers,
@@ -374,6 +403,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
   onResubmitOrder,
 }) => {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [salesRepName, setSalesRepName] = useState<string>(defaultSalesRepName);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerStanding, setCustomerStanding] =
@@ -440,7 +470,11 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     if (!open) return;
 
     if (editingOrder) {
+      const matchedCust = editingOrder.customerId
+        ? customers.find((c) => c.id === editingOrder.customerId)
+        : undefined;
       setSelectedCustomerId(editingOrder.customerId ?? '');
+      setSalesRepName(matchedCust?.salesRep || defaultSalesRepName);
       setCustomerName(editingOrder.customerName);
       setCustomerPhone(editingOrder.customerPhone);
       setCustomerStanding(editingOrder.customerStanding ?? 'green');
@@ -466,6 +500,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
         : preselectedCustomer.name;
       const primaryPhone = preselectedCustomer.contacts[0]?.phone ?? '';
       setSelectedCustomerId(preselectedCustomer.id);
+      setSalesRepName(preselectedCustomer.salesRep || defaultSalesRepName);
       setCustomerName(fullLabel);
       setCustomerPhone(primaryPhone);
       setCustomerStanding(preselectedCustomer.standing);
@@ -483,6 +518,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       setError('');
     } else {
       setSelectedCustomerId('');
+      setSalesRepName(defaultSalesRepName);
       setCustomerName('');
       setCustomerPhone('');
       setCustomerStanding('green');
@@ -498,7 +534,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       setError('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editingOrder, preselectedCustomer, defaultDateKey]);
+  }, [open, editingOrder, preselectedCustomer, defaultDateKey, defaultSalesRepName]);
 
   useEffect(() => {
     if (!open) return;
@@ -589,6 +625,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     const primaryPhone = found.contacts[0]?.phone ?? '';
     setCustomerName(fullLabel);
     setCustomerPhone(primaryPhone);
+    setSalesRepName(found.salesRep || defaultSalesRepName);
     setCustomerStanding(found.standing);
     setCustomerStandingLabel(found.financialStatusLabel);
     setDistrict(found.mainBranch || found.city || 'تهران');
@@ -766,6 +803,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       customerPhone: customerPhone.trim(),
       customerStanding,
       customerStandingLabel: customerStandingLabel.trim() || undefined,
+      salesRepName: salesRepName.trim() || defaultSalesRepName,
       district: district.trim() || 'تهران',
       address: address.trim(),
       deliveryDate,
@@ -869,31 +907,56 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
               </span>
             </div>
 
-            {customers.length > 0 && (
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {customers.length > 0 && (
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="invoice-customer-picker"
+                    className="block text-[11px] font-semibold text-slate-600 mb-1"
+                  >
+                    انتخاب سریع از لیست طرف حساب‌ها (اختیاری)
+                  </label>
+                  <select
+                    id="invoice-customer-picker"
+                    value={selectedCustomerId}
+                    onChange={(e) => handleSelectCustomer(e.target.value)}
+                    className="w-full h-10 px-3 text-xs sm:text-[13px] bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864] focus:bg-white"
+                  >
+                    <option value="">— انتخاب از مشتریان ثبت‌شده —</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.managerName ? ` (${c.managerName})` : ''} —{' '}
+                        {c.financialStatusLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className={customers.length > 0 ? '' : 'sm:col-span-3'}>
                 <label
-                  htmlFor="invoice-customer-picker"
+                  htmlFor="invoice-sales-rep"
                   className="block text-[11px] font-semibold text-slate-600 mb-1"
                 >
-                  انتخاب سریع از لیست طرف حساب‌ها (اختیاری)
+                  کارشناس فروش
                 </label>
                 <select
-                  id="invoice-customer-picker"
-                  value={selectedCustomerId}
-                  onChange={(e) => handleSelectCustomer(e.target.value)}
+                  id="invoice-sales-rep"
+                  value={salesRepName}
+                  onChange={(e) => setSalesRepName(e.target.value)}
                   className="w-full h-10 px-3 text-xs sm:text-[13px] bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864] focus:bg-white"
                 >
-                  <option value="">— انتخاب از مشتریان ثبت‌شده —</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.managerName ? ` (${c.managerName})` : ''} —{' '}
-                      {c.financialStatusLabel}
-                    </option>
-                  ))}
+                  {Array.from(new Set([defaultSalesRepName, ...SALES_REPS, salesRepName].filter(Boolean))).map(
+                    (rep) => (
+                      <option key={rep} value={rep}>
+                        {rep}
+                      </option>
+                    )
+                  )}
                 </select>
               </div>
-            )}
+            </div>
 
             {/* Credit Standing Selector (Auto-filled from Customer Picker or Set Manually) */}
             <div className="space-y-1.5">
@@ -1165,6 +1228,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                 const isZeroStock = Boolean(
                   matchedInv && matchedInv.totalWeight <= 0
                 );
+                const hasEmergency = Boolean(matchedInv?.emergencySale?.active);
+                const priorityLevel = matchedInv?.salesPriorityLevel ?? null;
                 const exceedsMaxRestriction = Boolean(
                   matchedInv?.restriction?.maxOrderKg !== undefined &&
                     Number.isFinite(w) &&
@@ -1175,28 +1240,48 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                   <div
                     key={row.rowId}
                     className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
-                      isZeroStock
-                        ? 'bg-red-50/45 border-red-300'
-                        : 'bg-slate-50 border-slate-200'
+                      hasEmergency
+                        ? 'bg-rose-50/60 border-rose-300 border-r-4 border-r-rose-500'
+                        : priorityLevel
+                          ? 'bg-amber-50/60 border-amber-300 border-r-4 border-r-amber-500'
+                          : isZeroStock
+                            ? 'bg-red-50/45 border-red-300'
+                            : 'bg-slate-50 border-slate-200'
                     }`}
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                       <div className="sm:col-span-5">
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <label className="text-[11px] font-semibold text-slate-600">
-                            محصول ردیف {toPersianDigits(idx + 1)}
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                          <label className="text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1">
+                            {hasEmergency && (
+                              <Flame className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            )}
+                            {priorityLevel && (
+                              <Flag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            )}
+                            <span>محصول ردیف {toPersianDigits(idx + 1)}</span>
                           </label>
-                          {matchedInv && (
-                            <span
-                              className={`text-[11px] font-bold tabular-nums ${
-                                isZeroStock ? 'text-red-600' : 'text-emerald-700'
-                              }`}
-                            >
-                              {isZeroStock
-                                ? 'موجودی: ۰ کیلو (ناموجود)'
-                                : `موجودی: ${formatKgFa(matchedInv.totalWeight)}`}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
+                            {hasEmergency && (
+                              <span className="text-rose-700">اورژانسی</span>
+                            )}
+                            {priorityLevel && (
+                              <span className="text-amber-700">
+                                اولویت {toPersianDigits(priorityLevel)}
+                              </span>
+                            )}
+                            {matchedInv && (
+                              <span
+                                className={
+                                  isZeroStock ? 'text-red-600' : 'text-emerald-700'
+                                }
+                              >
+                                {isZeroStock
+                                  ? 'موجودی: ۰ کیلو (ناموجود)'
+                                  : `موجودی: ${formatKgFa(matchedInv.totalWeight)}`}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <InvoiceProductCombobox
                           value={row.productName}

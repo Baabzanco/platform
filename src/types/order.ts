@@ -201,6 +201,7 @@ export interface CreateOrderInput {
   customerPhone: string;
   customerStanding?: CustomerStandingTier;
   customerStandingLabel?: string;
+  salesRepName?: string;
   district: string;
   address: string;
   deliveryDate: string;
@@ -215,8 +216,8 @@ export interface CreateInPersonSaleInput {
   paymentMethod: string;
   deliveryDate: string;
   notes?: string;
-  invoicePhoto: UploadedDocumentPhoto;
-  paymentReceiptPhoto: UploadedDocumentPhoto;
+  invoicePhoto?: UploadedDocumentPhoto;
+  paymentReceiptPhoto?: UploadedDocumentPhoto;
   items: Array<{
     productName: string;
     weight: number;

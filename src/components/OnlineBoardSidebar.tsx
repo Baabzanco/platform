@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Flag,
   Flame,
   PanelLeftClose,
   PanelLeftOpen,
@@ -336,15 +337,28 @@ export const OnlineBoardSidebar: React.FC<OnlineBoardSidebarProps> = ({
                           {groupItems.map((item) => {
                             const isZero = item.totalWeight <= 0;
                             const hasEmergency = Boolean(item.emergencySale?.active);
+                            const hasPriority = Boolean(item.salesPriorityLevel);
                             return (
                               <div
                                 key={item.id}
-                                className="grid grid-cols-[1fr_64px_56px_74px] gap-1 px-3 py-2.5 bg-[#126273] hover:bg-[#167387] transition-colors items-center text-[11px]"
+                                className={`grid grid-cols-[1fr_64px_56px_74px] gap-1 px-3 py-2.5 transition-colors items-center text-[11px] ${
+                                  hasEmergency
+                                    ? 'bg-rose-900/50 hover:bg-rose-900/65 border-r-4 border-r-rose-400'
+                                    : hasPriority
+                                      ? 'bg-amber-900/35 hover:bg-amber-900/50 border-r-4 border-r-amber-400'
+                                      : 'bg-[#126273] hover:bg-[#167387]'
+                                }`}
                               >
                                 {/* Product Name */}
                                 <div className="min-w-0 pr-0.5">
-                                  <div className="font-bold text-white leading-snug break-words">
-                                    {item.name}
+                                  <div className="font-bold text-white leading-snug break-words flex items-start gap-1">
+                                    {hasEmergency && (
+                                      <Flame className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                                    )}
+                                    {hasPriority && (
+                                      <Flag className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                                    )}
+                                    <span>{item.name}</span>
                                   </div>
                                   {hasEmergency && item.emergencySale && (
                                     <div className="mt-0.5 text-[10px] font-bold text-rose-200 inline-flex items-center gap-1 tabular-nums">

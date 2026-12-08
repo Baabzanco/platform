@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Camera,
   Check,
   CheckCircle2,
@@ -8,17 +9,21 @@ import {
   CreditCard,
   Eye,
   FileText,
+  Flag,
+  Flame,
   Package,
   Plus,
   Receipt,
   RefreshCw,
   Search,
+  ShoppingCart,
   Store,
   Trash2,
   User,
   X,
 } from 'lucide-react';
 import { PRODUCT_CATALOG } from '../../data/initialOrders';
+import { InventoryItem } from '../../types/inventory';
 import {
   CreateInPersonSaleInput,
   UploadedDocumentPhoto,
@@ -26,11 +31,16 @@ import {
 import { formatRial, formatWeight } from '../../utils/formatters';
 import { processDocumentImageFile } from '../../utils/imageUpload';
 import { CalendarDayInfo, toPersianDigits } from '../../utils/jalaliCalendar';
+import {
+  CatalogPickerAddPayload,
+  ProductCatalogPickerModal,
+} from './ProductCatalogPickerModal';
 
 interface NewInPersonSaleModalProps {
   open: boolean;
   defaultDateKey: string;
   weekDays: CalendarDayInfo[];
+  inventoryItems?: InventoryItem[];
   onClose: () => void;
   onCreateSale: (input: CreateInPersonSaleInput) => void;
 }
@@ -60,14 +70,30 @@ function normalizePersianSearch(text: string): string {
     .replace(/\s+/g, ' ');
 }
 
+function formatKgFa(val: number): string {
+  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(val)} کیلو`;
+}
+
+interface CatalogOption {
+  name: string;
+  group?: string;
+  defaultUnitPrice: number;
+  stockWeight: number | null;
+  inventoryItem?: InventoryItem;
+}
+
 interface SearchableProductInputProps {
   value: string;
+  options: CatalogOption[];
+  isZeroStock: boolean;
   placeholder?: string;
   onChange: (name: string, defaultUnitPrice?: number) => void;
 }
 
 const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
   value,
+  options,
+  isZeroStock,
   placeholder = 'جستجو یا انتخاب محصول...',
   onChange,
 }) => {
@@ -94,24 +120,24 @@ const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
 
   const normalizedQuery = normalizePersianSearch(value);
 
-  const filteredProducts = useMemo(() => {
-    if (!isTyping || !normalizedQuery) return PRODUCT_CATALOG;
-    return PRODUCT_CATALOG.filter((prod) =>
-      normalizePersianSearch(prod.name).includes(normalizedQuery)
+  const filteredOptions = useMemo(() => {
+    if (!isTyping || !normalizedQuery) return options;
+    return options.filter(
+      (opt) =>
+        normalizePersianSearch(opt.name).includes(normalizedQuery) ||
+        (opt.group && normalizePersianSearch(opt.group).includes(normalizedQuery))
     );
-  }, [isTyping, normalizedQuery]);
+  }, [options, isTyping, normalizedQuery]);
 
   const exactMatchExists = useMemo(
     () =>
       Boolean(normalizedQuery) &&
-      PRODUCT_CATALOG.some(
-        (prod) => normalizePersianSearch(prod.name) === normalizedQuery
-      ),
-    [normalizedQuery]
+      options.some((opt) => normalizePersianSearch(opt.name) === normalizedQuery),
+    [options, normalizedQuery]
   );
 
-  const handleSelectCatalog = (name: string, defaultUnitPrice: number) => {
-    onChange(name, defaultUnitPrice);
+  const handleSelectCatalog = (opt: CatalogOption) => {
+    onChange(opt.name, opt.defaultUnitPrice);
     setOpen(false);
     setIsTyping(false);
   };
@@ -129,25 +155,25 @@ const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
       if (!open) {
         setOpen(true);
         setActiveIndex(0);
-      } else if (filteredProducts.length > 0) {
-        setActiveIndex((prev) => (prev + 1) % filteredProducts.length);
+      } else if (filteredOptions.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % filteredOptions.length);
       }
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (open && filteredProducts.length > 0) {
+      if (open && filteredOptions.length > 0) {
         setActiveIndex(
-          (prev) => (prev - 1 + filteredProducts.length) % filteredProducts.length
+          (prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length
         );
       }
       return;
     }
     if (e.key === 'Enter' && open) {
       e.preventDefault();
-      const target = filteredProducts[activeIndex];
+      const target = filteredOptions[activeIndex];
       if (target) {
-        handleSelectCatalog(target.name, target.defaultUnitPrice);
+        handleSelectCatalog(target);
       } else {
         setOpen(false);
         setIsTyping(false);
@@ -179,7 +205,11 @@ const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          className="w-full h-10 pr-8 pl-14 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f5864]/20 focus:border-[#0f5864]"
+          className={`w-full h-10 pr-8 pl-14 text-xs sm:text-[13px] bg-white border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
+            isZeroStock
+              ? 'border-red-400 focus:border-red-600 focus:ring-red-500/20'
+              : 'border-slate-300 focus:border-[#0f5864] focus:ring-[#0f5864]/15'
+          }`}
         />
         <div className="absolute left-1.5 flex items-center gap-0.5">
           {value && (
@@ -222,45 +252,91 @@ const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
       {open && (
         <div
           role="listbox"
-          className="absolute z-30 mt-1 w-full max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg py-1"
+          className="absolute z-30 mt-1 w-full max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl py-1"
         >
-          {filteredProducts.length > 0 ? (
-            filteredProducts.map((prod, index) => {
-              const isSelected =
-                normalizePersianSearch(prod.name) === normalizedQuery;
+          {filteredOptions.length > 0 ? (
+            filteredOptions.map((opt, index) => {
+              const isSelected = normalizePersianSearch(opt.name) === normalizedQuery;
               const isHighlighted = index === activeIndex;
+              const outOfStock = opt.stockWeight !== null && opt.stockWeight <= 0;
+              const hasEmergency = Boolean(opt.inventoryItem?.emergencySale?.active);
+              const priorityLevel = opt.inventoryItem?.salesPriorityLevel ?? null;
+
               return (
                 <button
-                  key={prod.name}
+                  key={opt.name}
                   type="button"
                   role="option"
                   aria-selected={isSelected}
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() =>
-                    handleSelectCatalog(prod.name, prod.defaultUnitPrice)
-                  }
+                  onClick={() => handleSelectCatalog(opt)}
                   className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between gap-2 transition-colors ${
-                    isHighlighted
-                      ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                      : 'text-slate-800 hover:bg-slate-50'
+                    hasEmergency
+                      ? isHighlighted
+                        ? 'bg-rose-100 text-rose-950 border-r-4 border-r-rose-500'
+                        : 'bg-rose-50/70 text-rose-950 border-r-4 border-r-rose-500 hover:bg-rose-100/70'
+                      : priorityLevel
+                        ? isHighlighted
+                          ? 'bg-amber-100 text-amber-950 border-r-4 border-r-amber-500'
+                          : 'bg-amber-50/70 text-amber-950 border-r-4 border-r-amber-500 hover:bg-amber-100/70'
+                        : isHighlighted
+                          ? outOfStock
+                            ? 'bg-red-50 text-red-900'
+                            : 'bg-[#0f5864]/10 text-[#0f5864]'
+                          : 'text-slate-800 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1.5 font-semibold truncate">
-                    {isSelected && (
-                      <Check className="w-3.5 h-3.5 text-[#0f5864] shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="inline-flex items-center gap-1.5 font-semibold max-w-full">
+                      {isSelected && (
+                        <Check className="w-3.5 h-3.5 text-[#0f5864] shrink-0" />
+                      )}
+                      {hasEmergency && (
+                        <Flame className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      )}
+                      {priorityLevel && (
+                        <Flag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      )}
+                      <span className="truncate">{opt.name}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
+                      {opt.group && <span className="truncate">{opt.group}</span>}
+                      {priorityLevel && (
+                        <span className="font-bold text-amber-700">
+                          اولویت {toPersianDigits(priorityLevel)}
+                        </span>
+                      )}
+                      {hasEmergency && (
+                        <span className="font-bold text-rose-700">
+                          فروش اورژانسی
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-left shrink-0 tabular-nums">
+                    {opt.stockWeight !== null && (
+                      <div
+                        className={`text-[11px] font-bold ${
+                          outOfStock ? 'text-red-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {outOfStock
+                          ? 'ناموجود (۰ کیلو)'
+                          : `موجودی: ${formatKgFa(opt.stockWeight)}`}
+                      </div>
                     )}
-                    <span className="truncate">{prod.name}</span>
-                  </span>
-                  <span className="tabular-nums text-[11px] text-slate-500 shrink-0">
-                    {new Intl.NumberFormat('fa-IR').format(prod.defaultUnitPrice)} ریال
-                  </span>
+                    <div className="text-[10px] text-slate-500">
+                      {new Intl.NumberFormat('fa-IR').format(opt.defaultUnitPrice)} ریال
+                    </div>
+                  </div>
                 </button>
               );
             })
           ) : (
             <div className="px-3 py-2 text-[11px] text-slate-500">
-              محصولی با این نام در کاتالوگ یافت نشد.
+              محصولی با این نام در انبار یافت نشد.
             </div>
           )}
 
@@ -287,20 +363,11 @@ const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
   );
 };
 
-function createDraftItem(index: number): DraftSaleItem {
-  const defaultProd = PRODUCT_CATALOG[index % PRODUCT_CATALOG.length];
-  return {
-    id: `inperson-row-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
-    productName: defaultProd.name,
-    weight: '',
-    unitPrice: String(defaultProd.defaultUnitPrice),
-  };
-}
-
 export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   open,
   defaultDateKey,
   weekDays,
+  inventoryItems = [],
   onClose,
   onCreateSale,
 }) => {
@@ -312,7 +379,8 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState('');
   const [deliveryDate, setDeliveryDate] = useState(defaultDateKey);
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<DraftSaleItem[]>([createDraftItem(0)]);
+  const [items, setItems] = useState<DraftSaleItem[]>([]);
+  const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
 
   const [invoicePhoto, setInvoicePhoto] = useState<UploadedDocumentPhoto | null>(
     null
@@ -329,6 +397,52 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     photo: UploadedDocumentPhoto;
   } | null>(null);
 
+  const catalogOptions = useMemo<CatalogOption[]>(() => {
+    const map = new Map<string, CatalogOption>();
+    for (const inv of inventoryItems) {
+      map.set(normalizePersianSearch(inv.name), {
+        name: inv.name,
+        group: inv.group,
+        defaultUnitPrice: inv.price,
+        stockWeight: inv.totalWeight,
+        inventoryItem: inv,
+      });
+    }
+    for (const prod of PRODUCT_CATALOG) {
+      const key = normalizePersianSearch(prod.name);
+      if (!map.has(key)) {
+        map.set(key, {
+          name: prod.name,
+          defaultUnitPrice: prod.defaultUnitPrice,
+          stockWeight: null,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [inventoryItems]);
+
+  const inventoryByNormalizedName = useMemo(() => {
+    const map = new Map<string, InventoryItem>();
+    for (const inv of inventoryItems) {
+      map.set(normalizePersianSearch(inv.name), inv);
+    }
+    return map;
+  }, [inventoryItems]);
+
+  const createDraftItem = (index: number): DraftSaleItem => {
+    const inStockOptions = catalogOptions.filter(
+      (opt) => opt.stockWeight === null || opt.stockWeight > 0
+    );
+    const pool = inStockOptions.length > 0 ? inStockOptions : catalogOptions;
+    const defaultProd = pool[index % pool.length] ?? PRODUCT_CATALOG[0];
+    return {
+      id: `inperson-row-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+      productName: defaultProd.name,
+      weight: '10',
+      unitPrice: String(defaultProd.defaultUnitPrice),
+    };
+  };
+
   useEffect(() => {
     if (!open) return;
     setCustomerName('');
@@ -336,7 +450,8 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     setPaymentMethod('');
     setDeliveryDate(defaultDateKey);
     setNotes('');
-    setItems([createDraftItem(0)]);
+    setItems([]);
+    setCatalogPickerOpen(false);
     setInvoicePhoto(null);
     setPaymentReceiptPhoto(null);
     setUploadingType(null);
@@ -346,7 +461,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   }, [open, defaultDateKey]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || catalogPickerOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (previewPhoto) {
@@ -358,7 +473,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, previewPhoto, onClose]);
+  }, [open, catalogPickerOpen, previewPhoto, onClose]);
 
   const parsedSummary = useMemo(() => {
     let totalWeight = 0;
@@ -382,16 +497,8 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     if (!customerName.trim()) missing.push('نام مشتری');
     if (!paymentMethod.trim()) missing.push('نحوه خرید');
     if (parsedSummary.validCount === 0) missing.push('حداقل یک قلم کالا با وزن و قیمت معتبر');
-    if (!invoicePhoto) missing.push('عکس فاکتور');
-    if (!paymentReceiptPhoto) missing.push('عکس رسید پرداخت');
     return missing;
-  }, [
-    customerName,
-    paymentMethod,
-    parsedSummary.validCount,
-    invoicePhoto,
-    paymentReceiptPhoto,
-  ]);
+  }, [customerName, paymentMethod, parsedSummary.validCount]);
 
   if (!open) return null;
 
@@ -400,10 +507,10 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     selectedName: string,
     defaultUnitPrice?: number
   ) => {
-    const matched =
+    const matchedOption =
       defaultUnitPrice !== undefined
         ? { defaultUnitPrice }
-        : PRODUCT_CATALOG.find(
+        : catalogOptions.find(
             (p) =>
               normalizePersianSearch(p.name) ===
               normalizePersianSearch(selectedName)
@@ -414,7 +521,9 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
           ? {
               ...row,
               productName: selectedName,
-              unitPrice: matched ? String(matched.defaultUnitPrice) : row.unitPrice,
+              unitPrice: matchedOption
+                ? String(matchedOption.defaultUnitPrice)
+                : row.unitPrice,
             }
           : row
       )
@@ -437,8 +546,43 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     setItems((prev) => [...prev, createDraftItem(prev.length)]);
   };
 
+  const handleAddFromCatalog = (payload: CatalogPickerAddPayload) => {
+    setError('');
+    setItems((prev) => {
+      const normalizedTarget = normalizePersianSearch(payload.productName);
+      const matchIndex = prev.findIndex(
+        (r) =>
+          normalizePersianSearch(r.productName) === normalizedTarget &&
+          Math.round(parseFloat(r.unitPrice)) === payload.unitPrice
+      );
+
+      if (matchIndex >= 0) {
+        return prev.map((row, idx) => {
+          if (idx !== matchIndex) return row;
+          const prevWeight = parseFloat(row.weight);
+          const mergedWeight = Number(
+            ((Number.isFinite(prevWeight) ? prevWeight : 0) + payload.requestedWeight).toFixed(2)
+          );
+          return {
+            ...row,
+            weight: String(mergedWeight),
+          };
+        });
+      }
+
+      return [
+        ...prev,
+        {
+          id: `inperson-cat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          productName: payload.productName,
+          weight: String(payload.requestedWeight),
+          unitPrice: String(payload.unitPrice),
+        },
+      ];
+    });
+  };
+
   const handleRemoveRow = (rowId: string) => {
-    if (items.length <= 1) return;
     setItems((prev) => prev.filter((row) => row.id !== rowId));
   };
 
@@ -484,6 +628,11 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
       return;
     }
 
+    if (items.length === 0) {
+      setError('لطفاً حداقل یک قلم کالا از لیست محصولات اضافه کنید.');
+      return;
+    }
+
     const validItems: CreateInPersonSaleInput['items'] = [];
     for (let i = 0; i < items.length; i += 1) {
       const row = items[i];
@@ -514,21 +663,14 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
       });
     }
 
-    if (!invoicePhoto || !paymentReceiptPhoto) {
-      setError(
-        'برای ثبت نهایی فروش حضوری، بارگذاری هر دو عکس فاکتور و عکس رسید پرداخت الزامی است.'
-      );
-      return;
-    }
-
     onCreateSale({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || undefined,
       paymentMethod: paymentMethod.trim(),
       deliveryDate,
       notes: notes.trim() || undefined,
-      invoicePhoto,
-      paymentReceiptPhoto,
+      invoicePhoto: invoicePhoto ?? undefined,
+      paymentReceiptPhoto: paymentReceiptPhoto ?? undefined,
       items: validItems,
     });
     onClose();
@@ -726,112 +868,221 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
 
             {/* Section 2: Items */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
                 <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 inline-flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-[#0f5864]" />
-                  ۲. اقلام و وزن فروش حضوری
+                  <span>
+                    ۲. اقلام و وزن فروش حضوری ({toPersianDigits(items.length)} ردیف)
+                  </span>
                 </h3>
-                <button
-                  type="button"
-                  onClick={handleAddRow}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-[#0f5864] bg-[#0f5864]/10 hover:bg-[#0f5864] hover:text-white transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  افزودن ردیف کالا
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCatalogPickerOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#0f5864] text-white hover:bg-[#0b434d] transition-colors whitespace-nowrap"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                    <span>انتخاب از لیست کامل محصولات</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddRow}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>ردیف دستی</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="space-y-2.5">
-                {items.map((row, idx) => {
-                  const w = parseFloat(row.weight);
-                  const p = parseInt(row.unitPrice.replace(/[^\d]/g, ''), 10);
-                  const rowTotal =
-                    Number.isFinite(w) && w > 0 && Number.isFinite(p) && p > 0
-                      ? Math.round(w * p)
-                      : 0;
+              {items.length === 0 ? (
+                <div className="p-6 rounded-xl border border-dashed border-[#0f5864]/35 bg-[#0f5864]/[0.03] text-center space-y-3">
+                  <p className="text-xs sm:text-[13px] font-semibold text-slate-700">
+                    هنوز محصولی به این فروش حضوری اضافه نشده است.
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    لیست کامل محصولات تازه و منجمد را باز کنید، وزن و قیمت فروش هر کالا را وارد کرده و به فاکتور اضافه نمایید.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogPickerOpen(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0f5864] hover:bg-[#0b434d] text-white text-xs font-bold transition-colors"
+                  >
+                    <ShoppingCart className="w-4 h-4 shrink-0" />
+                    <span>باز کردن لیست کامل محصولات (تازه و منجمد)</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {items.map((row, idx) => {
+                    const w = parseFloat(row.weight);
+                    const p = parseInt(row.unitPrice.replace(/[^\d]/g, ''), 10);
+                    const rowTotal =
+                      Number.isFinite(w) && w > 0 && Number.isFinite(p) && p > 0
+                        ? Math.round(w * p)
+                        : 0;
+                    const matchedInv = inventoryByNormalizedName.get(
+                      normalizePersianSearch(row.productName)
+                    );
+                    const isZeroStock = Boolean(
+                      matchedInv && matchedInv.totalWeight <= 0
+                    );
+                    const hasEmergency = Boolean(matchedInv?.emergencySale?.active);
+                    const priorityLevel = matchedInv?.salesPriorityLevel ?? null;
+                    const exceedsMaxRestriction = Boolean(
+                      matchedInv?.restriction?.maxOrderKg !== undefined &&
+                        Number.isFinite(w) &&
+                        w > matchedInv.restriction.maxOrderKg
+                    );
 
-                  return (
-                    <div
-                      key={row.id}
-                      className="p-3 rounded-xl bg-slate-50/90 border border-slate-200 space-y-2.5"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                        <div className="sm:col-span-5">
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            محصول ({toPersianDigits(idx + 1)})
-                          </label>
-                          <SearchableProductInput
-                            value={row.productName}
-                            onChange={(name, defaultPrice) =>
-                              handleProductChange(row.id, name, defaultPrice)
-                            }
-                          />
+                    return (
+                      <div
+                        key={row.id}
+                        className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
+                          hasEmergency
+                            ? 'bg-rose-50/60 border-rose-300 border-r-4 border-r-rose-500'
+                            : priorityLevel
+                              ? 'bg-amber-50/60 border-amber-300 border-r-4 border-r-amber-500'
+                              : isZeroStock
+                                ? 'bg-red-50/45 border-red-300'
+                                : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                          <div className="sm:col-span-5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                              <label className="text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1">
+                                {hasEmergency && (
+                                  <Flame className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                )}
+                                {priorityLevel && (
+                                  <Flag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                )}
+                                <span>محصول ردیف {toPersianDigits(idx + 1)}</span>
+                              </label>
+                              <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums">
+                                {hasEmergency && (
+                                  <span className="text-rose-700">اورژانسی</span>
+                                )}
+                                {priorityLevel && (
+                                  <span className="text-amber-700">
+                                    اولویت {toPersianDigits(priorityLevel)}
+                                  </span>
+                                )}
+                                {matchedInv && (
+                                  <span
+                                    className={
+                                      isZeroStock ? 'text-red-600' : 'text-emerald-700'
+                                    }
+                                  >
+                                    {isZeroStock
+                                      ? 'موجودی: ۰ کیلو (ناموجود)'
+                                      : `موجودی: ${formatKgFa(matchedInv.totalWeight)}`}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <SearchableProductInput
+                              value={row.productName}
+                              options={catalogOptions}
+                              isZeroStock={isZeroStock}
+                              onChange={(name, defaultPrice) =>
+                                handleProductChange(row.id, name, defaultPrice)
+                              }
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              وزن (kg)
+                            </label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              inputMode="decimal"
+                              value={row.weight}
+                              onChange={(e) =>
+                                handleItemField(row.id, 'weight', e.target.value)
+                              }
+                              placeholder="مثلاً 12.5"
+                              className="tabular-nums w-full h-10 px-2.5 text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-4">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              قیمت واحد (ریال / kg)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              inputMode="numeric"
+                              value={row.unitPrice}
+                              onChange={(e) =>
+                                handleItemField(
+                                  row.id,
+                                  'unitPrice',
+                                  e.target.value
+                                )
+                              }
+                              className="tabular-nums w-full h-10 px-2.5 text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRow(row.id)}
+                              title="حذف ردیف"
+                              aria-label="حذف ردیف کالا"
+                              className="w-10 h-10 rounded-lg flex items-center justify-center text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="sm:col-span-3">
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            وزن (کیلوگرم)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            inputMode="decimal"
-                            value={row.weight}
-                            onChange={(e) =>
-                              handleItemField(row.id, 'weight', e.target.value)
-                            }
-                            placeholder="مثلاً 12.5"
-                            className="w-full h-10 px-3 text-xs tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-3">
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            قیمت واحد (ریال)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="10000"
-                            inputMode="numeric"
-                            value={row.unitPrice}
-                            onChange={(e) =>
-                              handleItemField(
-                                row.id,
-                                'unitPrice',
-                                e.target.value
-                              )
-                            }
-                            className="w-full h-10 px-3 text-xs tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-1 flex justify-end">
-                          <button
-                            type="button"
-                            disabled={items.length <= 1}
-                            onClick={() => handleRemoveRow(row.id)}
-                            aria-label="حذف ردیف کالا"
-                            className="w-10 h-10 rounded-lg flex items-center justify-center text-red-600 bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                        {isZeroStock && (
+                          <div
+                            role="alert"
+                            className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-800 text-[11px] flex items-start gap-2 leading-relaxed"
                           >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                            <span>
+                              موجودی ثبت‌شده این کالا در انبار صفر است؛ در صورت تحویل از موجودی فیزیکی شعبه، وزن و قیمت نهایی را بررسی کنید.
+                            </span>
+                          </div>
+                        )}
 
-                      {rowTotal > 0 && (
-                        <div className="text-[11px] text-slate-600 tabular-nums flex justify-end">
-                          جمع ردیف:{' '}
-                          <strong className="text-[#0f5864] mr-1">
-                            {formatRial(rowTotal)}
-                          </strong>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                        {!isZeroStock &&
+                          (exceedsMaxRestriction || matchedInv?.restriction?.note) && (
+                            <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[11px] flex items-start gap-1.5 leading-relaxed">
+                              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                              <span>
+                                {exceedsMaxRestriction
+                                  ? `محدودیت فروش: سقف مجاز برای این کالا ${formatKgFa(
+                                      matchedInv!.restriction!.maxOrderKg!
+                                    )} است.`
+                                  : matchedInv?.restriction?.note}
+                              </span>
+                            </div>
+                          )}
+
+                        {rowTotal > 0 && (
+                          <div className="text-[11px] text-slate-600 tabular-nums flex justify-end">
+                            جمع ردیف:{' '}
+                            <strong className="text-[#0f5864] mr-1">
+                              {formatRial(rowTotal)}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Compact Totals Strip */}
               <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/90 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
@@ -855,15 +1106,18 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
               </div>
             </section>
 
-            {/* Section 3: Required Invoice & Payment Receipt Photos (Driver-style) */}
+            {/* Section 3: Optional Invoice & Payment Receipt Photos */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
                 <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 inline-flex items-center gap-1.5">
                   <Camera className="w-4 h-4 text-[#0f5864]" />
-                  ۳. ثبت عکس فاکتور و رسید پرداخت (الزامی)
+                  <span>
+                    ۳. ثبت عکس فاکتور و رسید پرداخت{' '}
+                    <span className="font-normal text-slate-400">(اختیاری)</span>
+                  </span>
                 </h3>
                 <span className="text-[11px] text-slate-500">
-                  مشابه پنل راننده برای تایید بخش صدور فاکتور
+                  در صورت نیاز می‌توانید عکس فاکتور یا رسید پرداخت را ضمیمه کنید
                 </span>
               </div>
 
@@ -912,8 +1166,8 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
                         بارگذاری شد
                       </span>
                     ) : (
-                      <span className="text-[11px] font-semibold text-amber-700">
-                        الزامی
+                      <span className="text-[11px] font-medium text-slate-400">
+                        اختیاری
                       </span>
                     )}
                   </div>
@@ -1001,8 +1255,8 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
                         بارگذاری شد
                       </span>
                     ) : (
-                      <span className="text-[11px] font-semibold text-amber-700">
-                        الزامی
+                      <span className="text-[11px] font-medium text-slate-400">
+                        اختیاری
                       </span>
                     )}
                   </div>
@@ -1149,6 +1403,20 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
           </div>
         </div>
       )}
+
+      <ProductCatalogPickerModal
+        open={catalogPickerOpen}
+        inventoryItems={inventoryItems}
+        existingRows={items.map((r) => ({
+          rowId: r.id,
+          productName: r.productName,
+          requestedWeight: r.weight,
+          unitPrice: r.unitPrice,
+        }))}
+        onAddProduct={handleAddFromCatalog}
+        onRemoveRow={handleRemoveRow}
+        onClose={() => setCatalogPickerOpen(false)}
+      />
     </>
   );
 };

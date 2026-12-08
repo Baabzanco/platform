@@ -1,15 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { INITIAL_INVENTORY_ITEMS } from '../data/initialInventory';
 import {
+  EmergencySaleLogEntry,
   InventoryAnnouncement,
   InventoryItem,
+  InventoryProductType,
   InventoryRestriction,
   SalesPriorityLevel,
+  WeightAllocationSource,
 } from '../types/inventory';
 import { formatTimeStamp } from '../utils/formatters';
 
 const INVENTORY_STORAGE_KEY = 'inventory_items_state_v1';
 const ANNOUNCEMENTS_STORAGE_KEY = 'inventory_announcements_v1';
+
+function normalizePersian(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ');
+}
 
 function buildFrozenVariantItem(
   parent: InventoryItem,
@@ -112,12 +125,22 @@ export interface InlineInventoryUpdateInput {
   commission?: number;
   totalWeight?: number;
   salesPriority?: number;
+  overheadPercent?: number;
+  deductionDayLimit?: number;
+  chargeDayLimit?: number;
+  description?: string;
+  productType?: InventoryProductType;
+  isVisible?: boolean;
+  visibleForSellers?: boolean;
+  visibleForProduction?: boolean;
+  displayOrder?: number;
 }
 
 export interface EmergencySaleInput {
   weightKg: number;
   specialPrice?: number;
   note?: string;
+  weightSource?: WeightAllocationSource;
 }
 
 export function useInventoryStore() {
@@ -185,14 +208,101 @@ export function useInventoryStore() {
               patch.salesPriority >= 0
                 ? Number(patch.salesPriority.toFixed(2))
                 : item.salesPriority;
+            const nextOverheadPercent =
+              patch.overheadPercent !== undefined &&
+              Number.isFinite(patch.overheadPercent) &&
+              patch.overheadPercent >= 0
+                ? Number(patch.overheadPercent.toFixed(2))
+                : (item.overheadPercent ?? 70);
+            const nextDeductionDayLimit =
+              patch.deductionDayLimit !== undefined &&
+              Number.isFinite(patch.deductionDayLimit) &&
+              patch.deductionDayLimit >= 0
+                ? Math.round(patch.deductionDayLimit)
+                : (item.deductionDayLimit ?? 2);
+            const nextChargeDayLimit =
+              patch.chargeDayLimit !== undefined &&
+              Number.isFinite(patch.chargeDayLimit) &&
+              patch.chargeDayLimit >= 0
+                ? Math.round(patch.chargeDayLimit)
+                : (item.chargeDayLimit ?? 0);
+            const nextDescription =
+              patch.description !== undefined
+                ? patch.description.trim()
+                : (item.description ?? '');
+            const nextProductType: InventoryProductType =
+              patch.productType ?? item.productType ?? 'normal';
+            const nextIsVisible =
+              patch.isVisible !== undefined
+                ? patch.isVisible
+                : (item.isVisible ?? true);
+            const nextVisibleForSellers =
+              patch.visibleForSellers !== undefined
+                ? patch.visibleForSellers
+                : (item.visibleForSellers ?? true);
+            const nextVisibleForProduction =
+              patch.visibleForProduction !== undefined
+                ? patch.visibleForProduction
+                : (item.visibleForProduction ?? true);
+            const nextDisplayOrder =
+              patch.displayOrder !== undefined &&
+              Number.isFinite(patch.displayOrder)
+                ? Math.round(patch.displayOrder)
+                : (item.displayOrder ?? 0);
 
             const changes: string[] = [];
-            if (nextName !== item.name) changes.push('نام محصول');
+            if (nextName !== item.name) changes.push('عنوان محصول');
             if (nextGroup !== item.group) changes.push('گروه محصول');
             if (nextPrice !== item.price) changes.push('قیمت');
             if (nextCommission !== item.commission) changes.push('کمیسیون');
-            if (nextWeight !== item.totalWeight) changes.push('وزن کل');
+            if (nextWeight !== item.totalWeight) changes.push('موجودی');
             if (nextPriority !== item.salesPriority) changes.push('اولویت فروش');
+            if (
+              patch.overheadPercent !== undefined &&
+              nextOverheadPercent !== (item.overheadPercent ?? 70)
+            ) {
+              changes.push('درصد سرشاخه');
+            }
+            if (
+              patch.deductionDayLimit !== undefined &&
+              nextDeductionDayLimit !== (item.deductionDayLimit ?? 2)
+            ) {
+              changes.push('حد روز کسر');
+            }
+            if (
+              patch.chargeDayLimit !== undefined &&
+              nextChargeDayLimit !== (item.chargeDayLimit ?? 0)
+            ) {
+              changes.push('حد روز شارژ');
+            }
+            if (
+              patch.description !== undefined &&
+              nextDescription !== (item.description ?? '')
+            ) {
+              changes.push('توضیحات');
+            }
+            if (
+              patch.productType !== undefined &&
+              nextProductType !== (item.productType ?? 'normal')
+            ) {
+              changes.push('نوع محصول');
+            }
+            if (
+              (patch.isVisible !== undefined &&
+                nextIsVisible !== (item.isVisible ?? true)) ||
+              (patch.visibleForSellers !== undefined &&
+                nextVisibleForSellers !== (item.visibleForSellers ?? true)) ||
+              (patch.visibleForProduction !== undefined &&
+                nextVisibleForProduction !== (item.visibleForProduction ?? true))
+            ) {
+              changes.push('تنظیمات نمایش');
+            }
+            if (
+              patch.displayOrder !== undefined &&
+              nextDisplayOrder !== (item.displayOrder ?? 0)
+            ) {
+              changes.push('ترتیب نمایش');
+            }
 
             if (changes.length === 0) return item;
 
@@ -204,6 +314,15 @@ export function useInventoryStore() {
               commission: nextCommission,
               totalWeight: nextWeight,
               salesPriority: nextPriority,
+              overheadPercent: nextOverheadPercent,
+              deductionDayLimit: nextDeductionDayLimit,
+              chargeDayLimit: nextChargeDayLimit,
+              description: nextDescription,
+              productType: nextProductType,
+              isVisible: nextIsVisible,
+              visibleForSellers: nextVisibleForSellers,
+              visibleForProduction: nextVisibleForProduction,
+              displayOrder: nextDisplayOrder,
               updatedAt: ts,
               history: [
                 {
@@ -506,6 +625,7 @@ export function useInventoryStore() {
       level: SalesPriorityLevel | null,
       weightKg: number,
       note = '',
+      weightSource: WeightAllocationSource = 'separate',
       actor = 'امیر مرادصالح'
     ) => {
       if (level !== null && (!Number.isFinite(weightKg) || weightKg < 0)) return;
@@ -517,10 +637,61 @@ export function useInventoryStore() {
       setItems((prev) =>
         prev.map((item) => {
           if (item.id !== itemId) return item;
-          const levelText =
-            level === null
-              ? 'حذف اولویت فروش'
-              : `ثبت اولویت فروش سطح ${level} با وزن مستقل ${cleanedWeight} کیلو`;
+          if (level === null) {
+            return {
+              ...item,
+              salesPriorityLevel: null,
+              salesPriority: 0,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'priority',
+                  timestamp: ts,
+                  actor,
+                  note: trimmedNote
+                    ? `حذف اولویت فروش — ${trimmedNote}`
+                    : 'حذف اولویت فروش',
+                },
+                ...item.history,
+              ],
+            };
+          }
+
+          if (weightSource === 'from_stock') {
+            if (cleanedWeight <= 0 || cleanedWeight > item.totalWeight) {
+              return item;
+            }
+            const nextTotalWeight = Number(
+              Math.max(0, item.totalWeight - cleanedWeight).toFixed(2)
+            );
+            const nextPriorityWeight = Number(
+              (item.salesPriority + cleanedWeight).toFixed(2)
+            );
+            const levelText = `ثبت اولویت فروش سطح ${level} — کسر ${cleanedWeight} کیلو از موجودی انبار و افزودن به اولویت فروش (مجموع اولویت: ${nextPriorityWeight} کیلو)`;
+            return {
+              ...item,
+              totalWeight: nextTotalWeight,
+              salesPriorityLevel: level,
+              salesPriority: nextPriorityWeight,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'priority',
+                  timestamp: ts,
+                  actor,
+                  previousWeight: item.totalWeight,
+                  newWeight: nextTotalWeight,
+                  deltaWeight: Number((-cleanedWeight).toFixed(2)),
+                  note: trimmedNote ? `${levelText} — ${trimmedNote}` : levelText,
+                },
+                ...item.history,
+              ],
+            };
+          }
+
+          const levelText = `ثبت اولویت فروش سطح ${level} با وزن مستقل ${cleanedWeight} کیلو`;
           return {
             ...item,
             salesPriorityLevel: level,
@@ -572,8 +743,31 @@ export function useInventoryStore() {
             };
           }
 
-          if (!Number.isFinite(input.weightKg) || input.weightKg < 0) return item;
+          if (!Number.isFinite(input.weightKg) || input.weightKg <= 0) {
+            if (!item.emergencySale?.active) return item;
+            return {
+              ...item,
+              emergencySale: null,
+              updatedAt: ts,
+              history: [
+                {
+                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'emergency_sale',
+                  timestamp: ts,
+                  actor,
+                  note: 'لغو فروش اورژانسی کالا (اتمام وزن)',
+                },
+                ...item.history,
+              ],
+            };
+          }
+
+          const weightSource = input.weightSource ?? 'separate';
           const cleanedWeight = Number(Math.max(0, input.weightKg).toFixed(2));
+          if (weightSource === 'from_stock' && cleanedWeight > item.totalWeight) {
+            return item;
+          }
+
           const cleanedPrice =
             input.specialPrice !== undefined &&
             Number.isFinite(input.specialPrice) &&
@@ -581,8 +775,28 @@ export function useInventoryStore() {
               ? Math.round(input.specialPrice)
               : undefined;
           const trimmedNote = input.note?.trim() || undefined;
+          const preservedSalesLog = item.emergencySale?.active
+            ? item.emergencySale.salesLog ?? []
+            : [];
 
-          const parts: string[] = [`ثبت فروش اورژانسی (${cleanedWeight} کیلو)`];
+          const existingEmergencyWeight = item.emergencySale?.active
+            ? item.emergencySale.weightKg
+            : 0;
+          const nextEmergencyWeight =
+            weightSource === 'from_stock'
+              ? Number((existingEmergencyWeight + cleanedWeight).toFixed(2))
+              : cleanedWeight;
+          const nextTotalWeight =
+            weightSource === 'from_stock'
+              ? Number(Math.max(0, item.totalWeight - cleanedWeight).toFixed(2))
+              : item.totalWeight;
+
+          const parts: string[] =
+            weightSource === 'from_stock'
+              ? [
+                  `ثبت فروش اورژانسی — کسر ${cleanedWeight} کیلو از موجودی انبار و افزودن به فروش اورژانسی (مجموع: ${nextEmergencyWeight} کیلو)`,
+                ]
+              : [`ثبت فروش اورژانسی (${nextEmergencyWeight} کیلو — جدا از موجودی)`];
           if (cleanedPrice !== undefined) {
             parts.push(`قیمت ویژه ${cleanedPrice.toLocaleString('fa-IR')} ریال`);
           }
@@ -592,12 +806,16 @@ export function useInventoryStore() {
 
           return {
             ...item,
+            totalWeight: nextTotalWeight,
             emergencySale: {
               active: true,
-              weightKg: cleanedWeight,
+              weightKg: nextEmergencyWeight,
               specialPrice: cleanedPrice,
               note: trimmedNote,
-              createdAt: ts,
+              createdAt: item.emergencySale?.active
+                ? item.emergencySale.createdAt
+                : ts,
+              salesLog: preservedSalesLog,
             },
             updatedAt: ts,
             history: [
@@ -606,6 +824,13 @@ export function useInventoryStore() {
                 type: 'emergency_sale',
                 timestamp: ts,
                 actor,
+                ...(weightSource === 'from_stock'
+                  ? {
+                      previousWeight: item.totalWeight,
+                      newWeight: nextTotalWeight,
+                      deltaWeight: Number((-cleanedWeight).toFixed(2)),
+                    }
+                  : {}),
                 note: parts.join(' — '),
               },
               ...item.history,
@@ -720,6 +945,97 @@ export function useInventoryStore() {
     setAnnouncements((prev) => prev.filter((a) => a.id !== id));
   }, []);
 
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  const recordEmergencyProductSales = useCallback(
+    (
+      soldItems: Array<{ productName: string; weightKg: number }>,
+      salesRepName: string
+    ): string[] => {
+      if (soldItems.length === 0) return [];
+      const rep = salesRepName.trim() || 'امیر مرادصالح';
+      const ts = formatTimeStamp();
+
+      const soldByNormalizedName = new Map<string, number>();
+      for (const s of soldItems) {
+        if (!Number.isFinite(s.weightKg) || s.weightKg <= 0) continue;
+        const key = normalizePersian(s.productName);
+        if (!key) continue;
+        soldByNormalizedName.set(
+          key,
+          Number(((soldByNormalizedName.get(key) ?? 0) + s.weightKg).toFixed(2))
+        );
+      }
+
+      if (soldByNormalizedName.size === 0) return [];
+
+      const exhaustedNames: string[] = [];
+      for (const item of itemsRef.current) {
+        if (!item.emergencySale?.active || item.emergencySale.weightKg <= 0) {
+          continue;
+        }
+        const soldWeight = soldByNormalizedName.get(normalizePersian(item.name));
+        if (!soldWeight || soldWeight <= 0) continue;
+        if (item.emergencySale.weightKg - soldWeight <= 0) {
+          exhaustedNames.push(item.name);
+        }
+      }
+
+      setItems((prev) =>
+        prev.map((item) => {
+          if (!item.emergencySale?.active || item.emergencySale.weightKg <= 0) {
+            return item;
+          }
+          const soldWeight = soldByNormalizedName.get(normalizePersian(item.name));
+          if (!soldWeight || soldWeight <= 0) return item;
+
+          const currentRemaining = item.emergencySale.weightKg;
+          const nextRemaining = Number((currentRemaining - soldWeight).toFixed(2));
+          const isExhausted = nextRemaining <= 0;
+
+          const saleEntry: EmergencySaleLogEntry = {
+            id: `esale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            salesRepName: rep,
+            productName: item.name,
+            weightKg: Number(soldWeight.toFixed(2)),
+            timestamp: ts,
+          };
+
+          const existingLog = item.emergencySale.salesLog ?? [];
+
+          return {
+            ...item,
+            emergencySale: isExhausted
+              ? null
+              : {
+                  ...item.emergencySale,
+                  weightKg: nextRemaining,
+                  salesLog: [saleEntry, ...existingLog],
+                },
+            updatedAt: ts,
+            history: [
+              {
+                id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                type: 'emergency_sale',
+                timestamp: ts,
+                actor: rep,
+                deltaWeight: Number((-Math.min(currentRemaining, soldWeight)).toFixed(2)),
+                note: isExhausted
+                  ? `فروش اورژانسی توسط ${rep} (${soldWeight} کیلو) — اتمام سهمیه فروش اورژانسی`
+                  : `فروش اورژانسی توسط ${rep} (${soldWeight} کیلو · باقیمانده ${nextRemaining} کیلو)`,
+              },
+              ...item.history,
+            ],
+          };
+        })
+      );
+
+      return exhaustedNames;
+    },
+    []
+  );
+
   const resetInventoryDemoData = useCallback(() => {
     setItems(INITIAL_INVENTORY_ITEMS);
     setAnnouncements([]);
@@ -741,6 +1057,7 @@ export function useInventoryStore() {
     convertFreshToFrozen,
     updateItemSalesPriority,
     updateItemEmergencySale,
+    recordEmergencyProductSales,
     updateItemRestriction,
     zeroAllWarehouseStock,
     addAnnouncement,

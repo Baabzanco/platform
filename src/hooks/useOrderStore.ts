@@ -1496,8 +1496,11 @@ export function useOrderStore() {
         0
       );
 
+      const hasBothDocs = Boolean(input.invoicePhoto && input.paymentReceiptPhoto);
       const title = `فروش حضوری جدید ثبت شد — سفارش ${nextCode}`;
-      const message = `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) به همراه عکس فاکتور و رسید جهت بررسی به بخش صدور فاکتور ارسال شد.`;
+      const message = hasBothDocs
+        ? `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) به همراه عکس فاکتور و رسید جهت بررسی به بخش صدور فاکتور ارسال شد.`
+        : `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) ثبت و جهت بررسی به بخش صدور فاکتور ارسال شد.`;
       pushToast(title, message, 'ارسال به صدور فاکتور', 'success');
       queueDeptNotification('finance', title, message, 'success');
 
