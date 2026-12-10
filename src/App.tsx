@@ -760,6 +760,7 @@ export default function App() {
           {activePage === 'shipping' && (
             <ShippingPage
               orders={standardDayOrders}
+              inventoryItems={inventoryItems}
               printingOrderId={printingOrderId}
               access={FULL_ACCESS}
               onPrintAll={handlePrintAll}

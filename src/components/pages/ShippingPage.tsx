@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronLeft,
   Clock,
+  Hourglass,
   Lock,
   MapPin,
   Package,
@@ -15,12 +16,24 @@ import {
   ALL_DEPARTMENT_LABELS,
   DEPARTMENT_LABELS,
 } from '../../data/initialOrders';
+import { InventoryItem } from '../../types/inventory';
 import { Order } from '../../types/order';
 import { AccessControlHelpers } from '../../types/permissions';
 import { formatWeight, getShippingWeight } from '../../utils/formatters';
 
+function normalizePersianProductName(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\u200c/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
 interface ShippingPageProps {
   orders: Order[];
+  inventoryItems?: InventoryItem[];
   printingOrderId: string | null;
   access: AccessControlHelpers;
   onPrintAll: () => void;
@@ -135,12 +148,23 @@ function getShippingStatusDisplay(order: Order): {
 
 export const ShippingPage: React.FC<ShippingPageProps> = ({
   orders,
+  inventoryItems = [],
   printingOrderId,
   onPrintAll,
   onSelectOrder,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<ShippingFilter>('all');
+
+  const outOfStockProductNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const inv of inventoryItems) {
+      if (inv.totalWeight <= 0) {
+        set.add(normalizePersianProductName(inv.name));
+      }
+    }
+    return set;
+  }, [inventoryItems]);
 
   const sortedAndFilteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -283,6 +307,12 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
               (sum, i) => sum + getShippingWeight(i),
               0
             );
+            const outOfStockItems = order.items.filter((it) =>
+              outOfStockProductNames.has(
+                normalizePersianProductName(it.productName)
+              )
+            );
+            const isPreOrder = outOfStockItems.length > 0;
 
             const showOtherDivider =
               priorityCount > 0 && index === priorityCount;
@@ -355,15 +385,26 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                           <span className="block text-[11px] text-slate-500 mb-0.5">
                             کد سفارش
                           </span>
-                          <span
-                            className={`tabular-nums text-base font-bold ${
-                              rejected || returned
-                                ? 'text-red-700'
-                                : 'text-[#0056b3]'
-                            }`}
-                          >
-                            {order.code}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`tabular-nums text-base font-bold ${
+                                rejected || returned
+                                  ? 'text-red-700'
+                                  : 'text-[#0056b3]'
+                              }`}
+                            >
+                              {order.code}
+                            </span>
+                            {isPreOrder && (
+                              <span
+                                title={`اقلام ناموجود: ${outOfStockItems.map((it) => it.productName).join('، ')}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-violet-300 bg-violet-50 text-violet-800 text-[11px] font-bold whitespace-nowrap"
+                              >
+                                <Hourglass className="w-3 h-3 text-violet-600 shrink-0" />
+                                <span>پیش‌سفارش</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div>

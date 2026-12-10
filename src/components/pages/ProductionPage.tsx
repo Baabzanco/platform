@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ClipboardList,
   Clock,
+  Hourglass,
   Printer,
   RotateCcw,
   Search,
@@ -358,6 +359,7 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
               const outOfStockItems = order.items.filter((it) =>
                 isProductOutOfStock(it.productName)
               );
+              const isPreOrder = outOfStockItems.length > 0;
 
               const showOtherDivider =
                 priorityCount > 0 && index === priorityCount;
@@ -440,17 +442,28 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                             >
                               کد سفارش
                             </span>
-                            <span
-                              className={`tabular-nums text-base font-bold ${
-                                rejected || returned
-                                  ? 'text-red-700'
-                                  : readyForFinalApproval
-                                    ? 'text-emerald-900'
-                                    : 'text-[#0056b3]'
-                              }`}
-                            >
-                              {order.code}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`tabular-nums text-base font-bold ${
+                                  rejected || returned
+                                    ? 'text-red-700'
+                                    : readyForFinalApproval
+                                      ? 'text-emerald-900'
+                                      : 'text-[#0056b3]'
+                                }`}
+                              >
+                                {order.code}
+                              </span>
+                              {isPreOrder && (
+                                <span
+                                  title={`اقلام ناموجود: ${outOfStockItems.map((it) => it.productName).join('، ')}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-violet-300 bg-violet-50 text-violet-800 text-[11px] font-bold whitespace-nowrap"
+                                >
+                                  <Hourglass className="w-3 h-3 text-violet-600 shrink-0" />
+                                  <span>پیش‌سفارش</span>
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           <div>
