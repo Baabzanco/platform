@@ -50,6 +50,8 @@ export const DRIVERS: Driver[] = [
   { id: 'd-4', name: 'سعید محمدی', vehicle: 'نیسان یخچالدار' },
 ];
 
+import { SAMPLE_SUPPLY_ORDERS } from './sampleSupplyOrders';
+
 export const SNAPP_DRIVER_NAME = 'اسنپ';
 
-export const INITIAL_ORDERS: Order[] = [];
+export const INITIAL_ORDERS: Order[] = SAMPLE_SUPPLY_ORDERS;

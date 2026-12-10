@@ -5,6 +5,7 @@ import {
   INITIAL_ORDERS,
   SNAPP_DRIVER_NAME,
 } from '../data/initialOrders';
+import { SAMPLE_SUPPLY_ORDERS } from '../data/sampleSupplyOrders';
 import {
   CreateInPersonSaleInput,
   CreateOrderInput,
@@ -67,6 +68,7 @@ function normalizeOrders(orders: Order[]): Order[] {
       customerLocation:
         order.customerLocation ?? INITIAL_LOCATION_BY_ID.get(order.id),
       deliveryDate: order.deliveryDate || DEFAULT_SELECTED_DATE_KEY,
+      fulfillmentType: order.fulfillmentType ?? template?.fulfillmentType,
       seenByDept: order.seenByDept ?? {
         production: true,
         finance: true,
@@ -97,6 +99,22 @@ function loadInitialState(): PersistedState {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       if (Array.isArray(parsed.orders) && parsed.unreadByDept) {
         const normalized = normalizeOrders(parsed.orders);
+        if (
+          normalized.length === 0 &&
+          !localStorage.getItem('supply_sample_seeded_v1')
+        ) {
+          localStorage.setItem('supply_sample_seeded_v1', '1');
+          return {
+            orders: SAMPLE_SUPPLY_ORDERS,
+            unreadByDept: {
+              sales: [],
+              management: [],
+              production: [],
+              finance: [],
+              shipping: [],
+            },
+          };
+        }
         return {
           orders: normalized,
           unreadByDept: {
@@ -287,6 +305,7 @@ export function useOrderStore() {
         createdAt: `${persianDate} - ${hh}:${mm}`,
         createdAtTimestamp: now,
         lastActionAt: now,
+        fulfillmentType: input.fulfillmentType ?? 'confirmed_sale',
         items: input.items.map((item, idx) => ({
           id: `${orderId}-item-${idx + 1}`,
           productName: item.productName.trim(),
@@ -302,6 +321,9 @@ export function useOrderStore() {
 
       setOrders((prev) => [newOrder, ...prev]);
 
+      const fulfillmentText =
+        newOrder.fulfillmentType === 'pre_order' ? 'پیش‌سفارش' : 'فروش قطعی';
+
       if (needsManagementApproval) {
         const tierLabel =
           standing === 'red'
@@ -309,13 +331,13 @@ export function useOrderStore() {
             : standing === 'yellow'
               ? 'زرد'
               : 'بلک‌لیست';
-        const title = `ارسال به مدیریت جهت تایید اعتبار — سفارش ${nextCode}`;
-        const message = `سفارش ${nextCode} برای «${newOrder.customerName}» به‌دلیل وضعیت اعتباری ${tierLabel} ابتدا به صفحه مدیریت ارسال شد و پس از تایید مدیریت وارد صف تولید خواهد شد.`;
+        const title = `ارسال به مدیریت جهت تایید اعتبار — سفارش ${nextCode} (${fulfillmentText})`;
+        const message = `سفارش ${nextCode} (${fulfillmentText}) برای «${newOrder.customerName}» به‌دلیل وضعیت اعتباری ${tierLabel} ابتدا به صفحه مدیریت ارسال شد و پس از تایید مدیریت وارد صف تولید خواهد شد.`;
         pushToast(title, message, 'ارسال به بخش مدیریت', 'warning');
         queueDeptNotification('management', title, message, 'warning');
       } else {
-        const title = `ثبت فاکتور جدید — سفارش ${nextCode}`;
-        const message = `سفارش ${nextCode} برای «${newOrder.customerName}» ثبت شد و جهت آماده‌سازی و توزین به بخش تولید ارسال گردید.`;
+        const title = `ثبت فاکتور جدید (${fulfillmentText}) — سفارش ${nextCode}`;
+        const message = `سفارش ${nextCode} با برچسب «${fulfillmentText}» برای «${newOrder.customerName}» ثبت شد و جهت آماده‌سازی و توزین به بخش تولید ارسال گردید.`;
         pushToast(title, message, 'ارسال به بخش تولید', 'success');
         queueDeptNotification('production', title, message, 'info');
       }
@@ -368,6 +390,8 @@ export function useOrderStore() {
               shipping: false,
             },
             lastActionAt: now,
+            fulfillmentType:
+              input.fulfillmentType ?? order.fulfillmentType ?? 'confirmed_sale',
             items: input.items.map((item, idx) => ({
               id: `${orderId}-rev-${now}-${idx + 1}`,
               productName: item.productName.trim(),
@@ -1563,6 +1587,22 @@ export function useOrderStore() {
     [orders, pushToast, queueDeptNotification]
   );
 
+  const seedSampleSupplyOrders = useCallback(() => {
+    setOrders((prev) => {
+      const existingIds = new Set(prev.map((o) => o.id));
+      const toAdd = SAMPLE_SUPPLY_ORDERS.filter((o) => !existingIds.has(o.id));
+      if (toAdd.length === 0) return prev;
+      return [...prev, ...toAdd];
+    });
+    localStorage.setItem('supply_sample_seeded_v1', '1');
+    pushToast(
+      'داده‌های نمونه تأمین بارگذاری شد',
+      'سفارش‌ها و مراسم‌های ۷ روز آینده جهت بررسی کسری خالص موجودی اضافه شدند.',
+      'مدیریت تأمین',
+      'success'
+    );
+  }, [pushToast]);
+
   // 16. Reset demo dataset
   const resetDemoData = useCallback(() => {
     setOrders(INITIAL_ORDERS);
@@ -1615,6 +1655,7 @@ export function useOrderStore() {
     rejectDriverDocumentsInFinance,
     createInPersonSale,
     resubmitInPersonSaleDocs,
+    seedSampleSupplyOrders,
     resetDemoData,
   };
 }

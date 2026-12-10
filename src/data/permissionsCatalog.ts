@@ -50,6 +50,12 @@ export const PERMISSION_CATEGORIES: PermissionCategory[] = [
             description: 'تب ماتریس تجمیعی محصولات و ثبت مستقیم وزن اقلام',
           },
           {
+            key: 'section_supply_management',
+            label: 'صفحه مدیریت تأمین (کسری ۷ روز آینده)',
+            description:
+              'مشاهده پنل کسری خالص موجودی قابل فروش برای سفارش‌های ثبت‌شده تا ۷ روز آینده جهت برنامه‌ریزی خرید',
+          },
+          {
             key: 'section_finance',
             label: 'صفحه بخش صدور فاکتور',
             description:
@@ -425,6 +431,12 @@ export const PERMISSION_CATEGORIES: PermissionCategory[] = [
             description:
               'مشاهده و ثبت رخداد مشتری، پیش‌فاکتور، تماس‌ها و پیام‌های ارجاع داخلی',
           },
+          {
+            key: 'action_customer_chat_mention',
+            label: 'امکان منشن شدن در گفتگوی طرف حساب',
+            description:
+              'اعضای این گروه کاربری در لیست منشن گفتگوی پروفایل طرف حساب‌ها نمایش داده می‌شوند و پیام‌های منشن‌شده به چت شخصی آن‌ها ارسال می‌شود',
+          },
         ],
       },
     ],
@@ -535,6 +547,7 @@ export function buildPresetPermissions(preset: AccessPresetId): PermissionMap {
         action_product_photos_manage: { view: false, edit: false },
         action_training_videos_upload: { view: false, edit: false },
         action_training_videos_manage: { view: false, edit: false },
+        action_customer_chat_mention: { view: false, edit: false },
       },
       { view: true, edit: false }
     );
@@ -575,6 +588,7 @@ export function buildPresetPermissions(preset: AccessPresetId): PermissionMap {
       section_customer_accounting: { view: true, edit: false },
       section_customer_contacts: { view: true, edit: true },
       section_customer_events_chat: { view: true, edit: true },
+      action_customer_chat_mention: { view: true, edit: true },
       // Training Media (view only)
       section_product_photos: { view: true, edit: false },
       section_training_videos: { view: true, edit: false },
@@ -586,6 +600,7 @@ export function buildPresetPermissions(preset: AccessPresetId): PermissionMap {
       section_calendar: { view: true, edit: true },
       section_sales: { view: true, edit: false },
       section_management: { view: true, edit: true },
+      section_supply_management: { view: true, edit: true },
       field_order_code: { view: true, edit: false },
       field_delivery_slot: { view: true, edit: false },
       field_order_status: { view: true, edit: false },
@@ -606,6 +621,7 @@ export function buildPresetPermissions(preset: AccessPresetId): PermissionMap {
       section_customer_profile: { view: true, edit: true },
       field_customer_financial_standing: { view: true, edit: true },
       section_customer_accounting: { view: true, edit: false },
+      action_customer_chat_mention: { view: true, edit: true },
       section_product_photos: { view: true, edit: false },
       section_training_videos: { view: true, edit: false },
     });
@@ -617,6 +633,7 @@ export function buildPresetPermissions(preset: AccessPresetId): PermissionMap {
       section_calendar: { view: true, edit: true },
       section_production: { view: true, edit: true },
       section_prep_matrix: { view: true, edit: true },
+      section_supply_management: { view: true, edit: true },
       field_order_code: { view: true, edit: false },
       field_delivery_slot: { view: true, edit: false },
       field_order_status: { view: true, edit: false },
@@ -677,6 +694,7 @@ export function buildPresetPermissions(preset: AccessPresetId): PermissionMap {
       section_customer_accounting: { view: true, edit: false },
       section_customer_contacts: { view: true, edit: true },
       section_customer_events_chat: { view: true, edit: true },
+      action_customer_chat_mention: { view: true, edit: true },
       // Training Media (view only)
       section_product_photos: { view: true, edit: false },
       section_training_videos: { view: true, edit: false },

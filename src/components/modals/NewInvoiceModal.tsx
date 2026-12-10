@@ -28,6 +28,8 @@ import { CreateOrderInput, Order, ToastType } from '../../types/order';
 import { playWarningBeep } from '../../utils/audioSynth';
 import { formatRial, formatWeight } from '../../utils/formatters';
 import { CalendarDayInfo, toPersianDigits } from '../../utils/jalaliCalendar';
+import { determineOrderFulfillmentType } from '../../utils/orderFulfillment';
+import { OrderFulfillmentBadge } from '../OrderFulfillmentBadge';
 import {
   CatalogPickerAddPayload,
   ProductCatalogPickerModal,
@@ -596,6 +598,17 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
     return { totalWeight, totalAmount };
   }, [rows]);
 
+  const previewFulfillmentType = useMemo(
+    () =>
+      determineOrderFulfillmentType(
+        rows
+          .filter((r) => r.productName.trim() !== '')
+          .map((r) => ({ productName: r.productName })),
+        inventoryItems
+      ),
+    [rows, inventoryItems]
+  );
+
   const dateOptions = useMemo(() => {
     const exists = weekDays.some((d) => d.dateKey === deliveryDate);
     if (exists) return weekDays;
@@ -809,6 +822,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       deliveryDate,
       deliverySlot,
       notes: notes.trim(),
+      fulfillmentType: determineOrderFulfillmentType(parsedItems, inventoryItems),
       items: parsedItems,
     };
 
@@ -1430,7 +1444,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
 
             {/* Live Invoice Summary Strip */}
             <div className="px-4 py-3 rounded-xl bg-[#0f5864]/8 border border-[#0f5864]/20 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-[13px]">
-              <div className="flex items-center gap-3 text-slate-700">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-slate-700">
                 <span>
                   مجموع وزن درخواستی:{' '}
                   <strong className="tabular-nums text-slate-900">
@@ -1446,6 +1460,19 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                     {toPersianDigits(rows.length)}
                   </strong>
                 </span>
+                {rows.length > 0 && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-slate-600">
+                        نوع ثبت سفارش:
+                      </span>
+                      <OrderFulfillmentBadge type={previewFulfillmentType} size="xs" />
+                    </span>
+                  </>
+                )}
               </div>
               <div className="font-bold text-[#0f5864] tabular-nums text-sm">
                 جمع کل فاکتور: {formatRial(totals.totalAmount)}

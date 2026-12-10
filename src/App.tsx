@@ -42,9 +42,11 @@ import { ProductionPage } from './components/pages/ProductionPage';
 import { ProductPhotosPage } from './components/pages/ProductPhotosPage';
 import { SalesPage } from './components/pages/SalesPage';
 import { ShippingPage } from './components/pages/ShippingPage';
+import { SupplyManagementPage } from './components/pages/SupplyManagementPage';
 import { useAccessControl } from './hooks/useAccessControl';
 import { useCustomerStore } from './hooks/useCustomerStore';
 import { useInventoryStore } from './hooks/useInventoryStore';
+import { useMessagesStore } from './hooks/useMessagesStore';
 import { useOrderStore } from './hooks/useOrderStore';
 import { useProductPhotosStore } from './hooks/useProductPhotosStore';
 import { useTrainingVideosStore } from './hooks/useTrainingVideosStore';
@@ -61,6 +63,8 @@ import {
   DEFAULT_SELECTED_DATE_KEY,
   getWeekDays,
 } from './utils/jalaliCalendar';
+import { determineOrderFulfillmentType } from './utils/orderFulfillment';
+import { calculateSupplyDeficits } from './utils/supplyDeficit';
 
 // Access control is in view/configuration mode only right now (not enforced on pages)
 const FULL_ACCESS: AccessControlHelpers = {
@@ -101,6 +105,7 @@ export default function App() {
     resubmitOrderToProduction,
     approveManagementOrder,
     returnOrderToSales,
+    seedSampleSupplyOrders,
     resetDemoData,
   } = useOrderStore();
 
@@ -109,6 +114,7 @@ export default function App() {
     users,
     currentUser,
     currentUserGroup,
+    switchCurrentUser,
     toggleGroupPermission,
     setGroupSubgroupPermissions,
     setGroupCategoryPermissions,
@@ -170,6 +176,23 @@ export default function App() {
     dismissAnnouncement: dismissInventoryAnnouncement,
     resetInventoryDemoData,
   } = useInventoryStore();
+
+  const {
+    messages: directMessages,
+    sendDirectMessage,
+    sendMentionNotifications,
+    markThreadRead,
+    resetMessages,
+  } = useMessagesStore();
+
+  const mentionableUsers = useMemo(() => {
+    const allowedGroupIds = new Set(
+      groups
+        .filter((g) => Boolean(g.permissions.action_customer_chat_mention?.view))
+        .map((g) => g.id)
+    );
+    return users.filter((u) => allowedGroupIds.has(u.groupId));
+  }, [users, groups]);
 
   const canViewProductPhotos = Boolean(
     currentUserGroup?.permissions.section_product_photos?.view
@@ -464,16 +487,24 @@ export default function App() {
       }
     }
 
+    const supply_management = calculateSupplyDeficits(
+      orders,
+      inventoryItems,
+      DEFAULT_SELECTED_DATE_KEY,
+      7
+    ).totalDeficitProducts;
+
     return {
       sales,
       in_person_sales,
       management,
       production,
+      supply_management,
       finance,
       shipping,
       driver,
     };
-  }, [orders]);
+  }, [orders, inventoryItems]);
 
   const selectedOrder =
     selectedOrderId !== null
@@ -641,6 +672,22 @@ export default function App() {
     setActivePage('customers');
   };
 
+  const handleOpenCustomerProfileById = (customerId: string) => {
+    const exists = customers.some((c) => c.id === customerId);
+    if (!exists) {
+      pushToast(
+        'پرونده طرف حساب یافت نشد',
+        'این طرف حساب در فهرست فعلی موجود نیست.',
+        'گفتگوی داخلی',
+        'warning'
+      );
+      return;
+    }
+    setSelectedOrderId(null);
+    setSelectedCustomerId(customerId);
+    setActivePage('customers');
+  };
+
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden bg-[#f2f4f7] text-slate-900">
       <EmergencySalesBanner items={inventoryItems} />
@@ -653,13 +700,14 @@ export default function App() {
           onRequestReset={() => setResetOpen(true)}
         />
 
-      <main className="print-container flex-1 overflow-y-auto px-3 py-3.5 pb-24 md:p-5 lg:p-6 md:pb-6">
-        <div className="max-w-[1380px] mx-auto w-full flex flex-col gap-3.5 sm:gap-4">
+      <main className="print-container flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-3 py-3.5 pb-24 md:p-5 lg:p-6 md:pb-6">
+        <div className="max-w-[1380px] mx-auto w-full min-w-0 flex flex-col gap-3.5 sm:gap-4">
           {/* Top Weekly Daily Calendar Bar */}
           {activePage !== 'access' &&
             activePage !== 'customers' &&
             activePage !== 'product_photos' &&
-            activePage !== 'inventory' && (
+            activePage !== 'inventory' &&
+            activePage !== 'supply_management' && (
             <DailyCalendarBar
               days={weekDays}
               selectedDateKey={selectedDateKey}
@@ -743,6 +791,22 @@ export default function App() {
               onAddAnnouncement={addInventoryAnnouncement}
               onDismissAnnouncement={dismissInventoryAnnouncement}
               onNotify={pushToast}
+            />
+          )}
+
+          {activePage === 'supply_management' && (
+            <SupplyManagementPage
+              orders={orders}
+              inventoryItems={inventoryItems}
+              startDateKey={DEFAULT_SELECTED_DATE_KEY}
+              onOpenOrder={(orderId, deliveryDate) => {
+                setSelectedDateKey(deliveryDate);
+                setActivePage('sales');
+                setSelectedOrderId(orderId);
+              }}
+              onNavigateToInventory={() => setActivePage('inventory')}
+              onGenerateSampleData={seedSampleSupplyOrders}
+              onPrint={handlePrintAll}
             />
           )}
 
@@ -870,6 +934,9 @@ export default function App() {
                 customer={selectedCustomer}
                 allCustomers={customers}
                 orders={orders.filter((o) => !o.isInPersonSale)}
+                currentUser={currentUser}
+                mentionableUsers={mentionableUsers}
+                userGroups={groups}
                 onBackToList={() => setSelectedCustomerId(null)}
                 onSwitchCustomer={(id) => setSelectedCustomerId(id)}
                 onUpdateCustomer={updateCustomerBasic}
@@ -878,6 +945,14 @@ export default function App() {
                 onUpdateContact={updateContact}
                 onDeleteContact={deleteContact}
                 onAddChatMessage={addChatMessage}
+                onNotifyMentions={(mentionedUsers, text, cust) => {
+                  if (!currentUser) return;
+                  sendMentionNotifications(currentUser, mentionedUsers, text, {
+                    customerId: cust.id,
+                    customerName: cust.name,
+                    accountCode: cust.accountCode,
+                  });
+                }}
                 onReferToCrm={referToCrm}
                 onAddEvent={addEvent}
                 onAddCallLog={addCallLog}
@@ -926,11 +1001,25 @@ export default function App() {
       </main>
 
       {/* Left-Side Collapsible Online Board Sidebar */}
-      <OnlineBoardSidebar
-        items={inventoryItems}
-        announcements={inventoryAnnouncements}
-        onDismissAnnouncement={dismissInventoryAnnouncement}
-      />
+      {currentUser && (
+        <OnlineBoardSidebar
+          items={inventoryItems}
+          announcements={inventoryAnnouncements}
+          onDismissAnnouncement={dismissInventoryAnnouncement}
+          users={users}
+          groups={groups}
+          currentUser={currentUser}
+          messages={directMessages}
+          onSwitchCurrentUser={switchCurrentUser}
+          onSendDirectMessage={(recipient, text) =>
+            sendDirectMessage(currentUser, recipient, text)
+          }
+          onMarkThreadRead={(peerUserId) =>
+            markThreadRead(currentUser.id, peerUserId)
+          }
+          onOpenCustomerProfileById={handleOpenCustomerProfileById}
+        />
+      )}
       </div>
 
       {/* Toasts */}
@@ -1171,7 +1260,11 @@ export default function App() {
           })
         }
         onCreateOrder={(input) => {
-          createOrder(input);
+          const fulfillmentType = determineOrderFulfillmentType(
+            input.items,
+            inventoryItems
+          );
+          createOrder({ ...input, fulfillmentType });
           const matchedCust = input.customerId
             ? customers.find((c) => c.id === input.customerId)
             : undefined;
@@ -1213,7 +1306,11 @@ export default function App() {
           }
         }}
         onResubmitOrder={(orderId, input) => {
-          resubmitOrderToProduction(orderId, input);
+          const fulfillmentType = determineOrderFulfillmentType(
+            input.items,
+            inventoryItems
+          );
+          resubmitOrderToProduction(orderId, { ...input, fulfillmentType });
           if (input.deliveryDate !== selectedDateKey) {
             setSelectedDateKey(input.deliveryDate);
           }
@@ -1291,6 +1388,7 @@ export default function App() {
           resetProductPhotos();
           resetTrainingVideos();
           resetInventoryDemoData();
+          resetMessages();
         }}
       />
     </div>

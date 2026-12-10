@@ -381,7 +381,13 @@ export function useCustomerStore() {
   }, []);
 
   const addChatMessage = useCallback(
-    (customerId: string, text: string, toName?: string) => {
+    (
+      customerId: string,
+      text: string,
+      toName?: string,
+      fromName?: string,
+      mentionedUsers?: Array<{ id: string; fullName: string }>
+    ) => {
       const clean = text.trim();
       if (!clean) return;
       setCustomers((prev) =>
@@ -393,10 +399,12 @@ export function useCustomerStore() {
                   ...c.chatMessages,
                   {
                     id: createId('msg'),
-                    from: CURRENT_LOGGED_USER,
+                    from: fromName || CURRENT_LOGGED_USER,
                     to: toName || c.crmRep || c.salesRep || 'تیم CRM',
                     text: clean,
                     timestampLabel: `امروز - ${formatTimeStamp()}`,
+                    mentionedUserIds: mentionedUsers?.map((u) => u.id),
+                    mentionedNames: mentionedUsers?.map((u) => u.fullName),
                   },
                 ],
               }

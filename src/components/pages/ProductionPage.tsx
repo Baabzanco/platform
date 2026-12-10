@@ -7,18 +7,25 @@ import {
   ClipboardList,
   Clock,
   Hourglass,
+  PackageCheck,
   Printer,
   RotateCcw,
   Search,
   Undo2,
 } from 'lucide-react';
 import { InventoryItem } from '../../types/inventory';
-import { Order, OrderItem } from '../../types/order';
+import { Order, OrderFulfillmentType, OrderItem } from '../../types/order';
 import { AccessControlHelpers } from '../../types/permissions';
 import {
   buildPreparationSummary,
   formatWeight,
 } from '../../utils/formatters';
+import { toPersianDigits } from '../../utils/jalaliCalendar';
+import {
+  getOutOfStockOrderItems,
+  resolveOrderFulfillmentType,
+} from '../../utils/orderFulfillment';
+import { OrderFulfillmentBadge } from '../OrderFulfillmentBadge';
 
 interface ProductionPageProps {
   orders: Order[];
@@ -28,16 +35,6 @@ interface ProductionPageProps {
   onPrintAll: () => void;
   onSelectOrder: (orderId: string) => void;
   onOpenWeight: (order: Order, item: OrderItem) => void;
-}
-
-function normalizePersianProductName(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .replace(/\u200c/g, ' ')
-    .replace(/\s+/g, ' ');
 }
 
 type ProdTab = 'orders' | 'prep';
@@ -111,25 +108,29 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
   const [activeTab, setActiveTab] = useState<ProdTab>('orders');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProdFilter>('all');
+  const [fulfillmentFilter, setFulfillmentFilter] = useState<
+    'all' | OrderFulfillmentType
+  >('all');
   const [selectedPrepV2Product, setSelectedPrepV2Product] = useState<string | null>(null);
 
-  const outOfStockProductNames = useMemo(() => {
-    const set = new Set<string>();
-    for (const inv of inventoryItems) {
-      if (inv.totalWeight <= 0) {
-        set.add(normalizePersianProductName(inv.name));
-      }
-    }
-    return set;
-  }, [inventoryItems]);
-
   const isProductOutOfStock = (productName: string): boolean =>
-    outOfStockProductNames.has(normalizePersianProductName(productName));
+    getOutOfStockOrderItems([{ productName }], inventoryItems).length > 0;
 
   const productionVisibleOrders = useMemo(
     () => orders.filter((o) => o.status !== 'pending_management_approval'),
     [orders]
   );
+
+  const fulfillmentCounts = useMemo(() => {
+    let confirmed = 0;
+    let preOrder = 0;
+    for (const order of productionVisibleOrders) {
+      const f = resolveOrderFulfillmentType(order, inventoryItems);
+      if (f === 'confirmed_sale') confirmed += 1;
+      else preOrder += 1;
+    }
+    return { confirmed, preOrder };
+  }, [productionVisibleOrders, inventoryItems]);
 
   const sortedAndFilteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -144,6 +145,12 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
         (statusFilter === 'rejected' && order.status === 'rejected');
 
       if (!matchesFilter) return false;
+
+      if (fulfillmentFilter !== 'all') {
+        const type = resolveOrderFulfillmentType(order, inventoryItems);
+        if (type !== fulfillmentFilter) return false;
+      }
+
       if (!q) return true;
 
       return (
@@ -156,12 +163,21 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
     return [...filtered].sort((a, b) => {
       const rankDiff = getProductionSortRank(a) - getProductionSortRank(b);
       if (rankDiff !== 0) return rankDiff;
+      const fA = resolveOrderFulfillmentType(a, inventoryItems);
+      const fB = resolveOrderFulfillmentType(b, inventoryItems);
+      if (fA !== fB) return fA === 'confirmed_sale' ? -1 : 1;
       if (isProdPriority(a) && isProdPriority(b)) {
         return b.lastActionAt - a.lastActionAt;
       }
       return 0;
     });
-  }, [productionVisibleOrders, searchQuery, statusFilter]);
+  }, [
+    productionVisibleOrders,
+    searchQuery,
+    statusFilter,
+    fulfillmentFilter,
+    inventoryItems,
+  ]);
 
   const priorityCount = useMemo(
     () => sortedAndFilteredOrders.filter(isProdPriority).length,
@@ -282,44 +298,96 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
 
         {/* Search & Scrollable Filters */}
         {activeTab === 'orders' && (
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="جستجو کد سفارش یا نام محصول..."
-                className="w-full sm:w-64 h-11 sm:h-9 pr-9 sm:pr-8 pl-3 text-sm sm:text-xs bg-white border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:border-[#0f5864]"
-              />
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="جستجو کد سفارش یا نام محصول..."
+                  className="w-full sm:w-64 h-11 sm:h-9 pr-9 sm:pr-8 pl-3 text-sm sm:text-xs bg-white border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:border-[#0f5864]"
+                />
+              </div>
+
+              <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 rounded-xl sm:rounded-lg">
+                  {(
+                    [
+                      { id: 'all', label: 'همه' },
+                      { id: 'in_progress', label: 'آماده توزین' },
+                      { id: 'completed', label: 'ارسال به فاکتور' },
+                      { id: 'returned_to_sales', label: 'برگشت به فروش' },
+                      { id: 'returned', label: 'مرجوعی' },
+                      { id: 'rejected', label: 'رد شده' },
+                    ] as Array<{ id: ProdFilter; label: string }>
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStatusFilter(f.id)}
+                      className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        statusFilter === f.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 rounded-xl sm:rounded-lg">
-                {(
-                  [
-                    { id: 'all', label: 'همه' },
-                    { id: 'in_progress', label: 'آماده توزین' },
-                    { id: 'completed', label: 'ارسال به فاکتور' },
-                    { id: 'returned_to_sales', label: 'برگشت به فروش' },
-                    { id: 'returned', label: 'مرجوعی' },
-                    { id: 'rejected', label: 'رد شده' },
-                  ] as Array<{ id: ProdFilter; label: string }>
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setStatusFilter(f.id)}
-                    className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      statusFilter === f.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+            {/* Fulfillment Type Quick Filter + Legend (Confirmed Sale vs Pre-Order) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setFulfillmentFilter('all')}
+                  className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 text-xs font-bold rounded-md border transition-colors whitespace-nowrap ${
+                    fulfillmentFilter === 'all'
+                      ? 'bg-slate-800 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  همه سفارش‌ها ({toPersianDigits(productionVisibleOrders.length)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFulfillmentFilter('confirmed_sale')}
+                  className={`min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-md border transition-colors whitespace-nowrap ${
+                    fulfillmentFilter === 'confirmed_sale'
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                      : 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    فروش قطعی ({toPersianDigits(fulfillmentCounts.confirmed)})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFulfillmentFilter('pre_order')}
+                  className={`min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-md border transition-colors whitespace-nowrap ${
+                    fulfillmentFilter === 'pre_order'
+                      ? 'bg-violet-600 text-white border-violet-700 shadow-2xs'
+                      : 'bg-violet-50 text-violet-900 border-violet-200 hover:bg-violet-100'
+                  }`}
+                >
+                  <Hourglass className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    پیش‌سفارش ({toPersianDigits(fulfillmentCounts.preOrder)})
+                  </span>
+                </button>
               </div>
+
+              <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
+                اولویت تخصیص و بسته‌بندی موجودی انبار با سفارش‌های{' '}
+                <strong className="text-emerald-700">فروش قطعی</strong> است.
+              </p>
             </div>
           </div>
         )}
@@ -341,6 +409,7 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                   onClick={() => {
                     setSearchQuery('');
                     setStatusFilter('all');
+                    setFulfillmentFilter('all');
                   }}
                   className="min-h-[44px] px-5 py-2 text-xs font-semibold text-[#0f5864] bg-white border border-[#0f5864] rounded-xl hover:bg-[#0f5864] hover:text-white transition-colors"
                 >
@@ -356,10 +425,15 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
               const rejected = order.status === 'rejected';
               const returned = isReturnVisibleToProd(order);
               const pendingReturnConfirm = isPendingReturnConfirmInProd(order);
-              const outOfStockItems = order.items.filter((it) =>
-                isProductOutOfStock(it.productName)
+              const outOfStockItems = getOutOfStockOrderItems(
+                order.items,
+                inventoryItems
               );
-              const isPreOrder = outOfStockItems.length > 0;
+              const fulfillmentType = resolveOrderFulfillmentType(
+                order,
+                inventoryItems
+              );
+              const isPreOrder = fulfillmentType === 'pre_order';
 
               const showOtherDivider =
                 priorityCount > 0 && index === priorityCount;
@@ -374,7 +448,9 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                       ? 'border border-red-300 bg-red-50/20'
                       : completed
                         ? 'border border-slate-300 bg-slate-50/70'
-                        : 'border border-[#7a9cbf] bg-white hover:border-[#0f5864]';
+                        : isPreOrder
+                          ? 'border-2 border-violet-300 bg-violet-50/20 hover:border-violet-500'
+                          : 'border-2 border-emerald-300/90 bg-white hover:border-emerald-600';
 
               return (
                 <React.Fragment key={order.id}>
@@ -429,6 +505,19 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                         </div>
                       )}
 
+                      {isPreOrder &&
+                        !rejected &&
+                        !returned &&
+                        !returnedToSales &&
+                        order.status !== 'delivered' && (
+                          <div className="no-print px-4 sm:px-5 py-1.5 bg-violet-100/90 text-violet-950 border-b border-violet-200 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Hourglass className="w-3.5 h-3.5 text-violet-700 shrink-0" />
+                              پیش‌سفارش — از بسته‌بندی بار موجود مشتریان «فروش قطعی» برای این سفارش خودداری کنید
+                            </span>
+                          </div>
+                        )}
+
                       {/* Responsive Card Body (Only Order Code & Delivery Slot) */}
                       <div className="p-4 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="grid grid-cols-2 sm:flex sm:items-center gap-x-6 sm:gap-x-10 gap-y-2.5 flex-1 items-center text-[13px]">
@@ -454,15 +543,14 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                               >
                                 {order.code}
                               </span>
-                              {isPreOrder && (
-                                <span
-                                  title={`اقلام ناموجود: ${outOfStockItems.map((it) => it.productName).join('، ')}`}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-violet-300 bg-violet-50 text-violet-800 text-[11px] font-bold whitespace-nowrap"
-                                >
-                                  <Hourglass className="w-3 h-3 text-violet-600 shrink-0" />
-                                  <span>پیش‌سفارش</span>
-                                </span>
-                              )}
+                              <OrderFulfillmentBadge
+                                type={fulfillmentType}
+                                title={
+                                  isPreOrder && outOfStockItems.length > 0
+                                    ? `پیش‌سفارش — اقلام ناموجود: ${outOfStockItems.map((it) => it.productName).join('، ')}`
+                                    : undefined
+                                }
+                              />
                             </div>
                           </div>
 
@@ -526,8 +614,13 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
 
                     {/* Print-only Full Detail Table */}
                     <div className="hidden print:block border-t border-slate-200 bg-white">
-                      <div className="px-5 py-2 text-xs text-slate-700 border-b border-slate-200">
-                        <strong>توضیحات:</strong> {order.notes}
+                      <div className="px-5 py-2 text-xs text-slate-700 border-b border-slate-200 flex items-center justify-between gap-3">
+                        <span>
+                          <strong>توضیحات:</strong> {order.notes}
+                        </span>
+                        <span className="font-bold">
+                          نوع ثبت: {isPreOrder ? 'پیش‌سفارش' : 'فروش قطعی'}
+                        </span>
                       </div>
                       <table className="w-full border-collapse text-xs">
                         <thead>
@@ -773,6 +866,13 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                           : alloc.createdAt;
                         const openAllocWeight = () =>
                           handleOpenPrepWeight(alloc.orderId, alloc.itemId);
+                        const sourceOrder = orders.find(
+                          (o) => o.id === alloc.orderId
+                        );
+                        const allocFulfillment = sourceOrder
+                          ? resolveOrderFulfillmentType(sourceOrder, inventoryItems)
+                          : (alloc.fulfillmentType ?? 'confirmed_sale');
+                        const isAllocPreOrder = allocFulfillment === 'pre_order';
 
                         return (
                           <button
@@ -783,7 +883,9 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                             className={`w-full text-right block px-4 sm:px-5 py-3 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0f5864] ${
                               isWeighed
                                 ? 'bg-emerald-50/45 hover:bg-emerald-50/85'
-                                : 'bg-white hover:bg-sky-50/60'
+                                : isAllocPreOrder
+                                  ? 'bg-violet-50/55 hover:bg-violet-100/70'
+                                  : 'bg-white hover:bg-emerald-50/45'
                             }`}
                           >
                             {/* Desktop / Tablet Row */}
@@ -808,13 +910,17 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                                 <span className="truncate">{alloc.deliverySlot}</span>
                               </div>
 
-                              <div className="min-w-0">
-                                <span className="tabular-nums text-[#0056b3] font-bold inline-flex items-center gap-2">
+                              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                                <span className="tabular-nums text-[#0056b3] font-bold inline-flex items-center gap-1.5">
                                   <span>{alloc.orderCode}</span>
                                   <span className="text-[11px] font-medium text-slate-400">
                                     {orderTimeOnly}
                                   </span>
                                 </span>
+                                <OrderFulfillmentBadge
+                                  type={allocFulfillment}
+                                  size="xs"
+                                />
                               </div>
 
                               <div className="flex justify-end">
@@ -874,7 +980,7 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                                 </span>
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 pr-5">
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-slate-600 pr-5">
                                 <span className="inline-flex items-center gap-1 font-medium text-slate-700">
                                   <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                   بازه: {alloc.deliverySlot}
@@ -888,6 +994,10 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                                     ({orderTimeOnly})
                                   </span>
                                 </span>
+                                <OrderFulfillmentBadge
+                                  type={allocFulfillment}
+                                  size="xs"
+                                />
                               </div>
                             </div>
                           </button>

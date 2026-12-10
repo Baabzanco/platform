@@ -6,6 +6,7 @@ export type Department =
   | 'management'
   | 'production'
   | 'inventory'
+  | 'supply_management'
   | 'finance'
   | 'shipping'
   | 'driver'
@@ -34,6 +35,8 @@ export type OrderStatus =
   | 'delivered'
   | 'returned'
   | 'rejected';
+
+export type OrderFulfillmentType = 'confirmed_sale' | 'pre_order';
 
 export interface OrderItem {
   id: string;
@@ -185,6 +188,7 @@ export interface Order {
   createdAt: string;
   createdAtTimestamp?: number;
   lastActionAt: number;
+  fulfillmentType?: OrderFulfillmentType;
   isInPersonSale?: boolean;
   inPersonPaymentMethod?: string;
 }
@@ -207,6 +211,7 @@ export interface CreateOrderInput {
   deliveryDate: string;
   deliverySlot: string;
   notes: string;
+  fulfillmentType?: OrderFulfillmentType;
   items: CreateOrderItemInput[];
 }
 
@@ -260,6 +265,7 @@ export interface PrepAllocation {
   orderCode: string;
   deliverySlot: string;
   createdAt: string;
+  fulfillmentType?: OrderFulfillmentType;
   requestedWeight: number;
   producedWeight: number | null;
 }

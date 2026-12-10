@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  AtSign,
   Ban,
   Banknote,
   Briefcase,
@@ -50,6 +51,7 @@ import {
   CustomerStandingTier,
 } from '../../types/customer';
 import { Order } from '../../types/order';
+import { AppUser, UserGroup } from '../../types/permissions';
 import { formatRial, formatWeight } from '../../utils/formatters';
 import { toPersianDigits } from '../../utils/jalaliCalendar';
 import { AccountingEntryDetailModal } from '../modals/AccountingEntryDetailModal';
@@ -58,6 +60,9 @@ interface CustomerProfilePageProps {
   customer: CustomerRecord;
   allCustomers: CustomerRecord[];
   orders?: Order[];
+  currentUser?: AppUser;
+  mentionableUsers?: AppUser[];
+  userGroups?: UserGroup[];
   onBackToList: () => void;
   onSwitchCustomer: (customerId: string) => void;
   onUpdateCustomer: (
@@ -71,7 +76,18 @@ interface CustomerProfilePageProps {
   ) => void;
   onUpdateContact: (customerId: string, contact: CustomerContact) => void;
   onDeleteContact: (customerId: string, contactId: string) => void;
-  onAddChatMessage: (customerId: string, text: string, toName?: string) => void;
+  onAddChatMessage: (
+    customerId: string,
+    text: string,
+    toName?: string,
+    fromName?: string,
+    mentionedUsers?: Array<{ id: string; fullName: string }>
+  ) => void;
+  onNotifyMentions?: (
+    mentionedUsers: AppUser[],
+    text: string,
+    customer: CustomerRecord
+  ) => void;
   onReferToCrm: (customerId: string, targetCrmRep: string, note: string) => void;
   onAddEvent: (
     customerId: string,
@@ -105,6 +121,9 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
   customer,
   allCustomers,
   orders,
+  currentUser,
+  mentionableUsers = [],
+  userGroups = [],
   onBackToList,
   onSwitchCustomer,
   onUpdateCustomer,
@@ -113,6 +132,7 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
   onUpdateContact,
   onDeleteContact,
   onAddChatMessage,
+  onNotifyMentions,
   onReferToCrm,
   onAddEvent,
   onAddCallLog,
@@ -140,8 +160,14 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
     useState<CustomerRelationshipType>(customer.relationshipType);
   const [notes, setNotes] = useState(customer.notes);
 
-  // Left Chat composer
+  // Left Chat composer & @mentions
   const [chatInput, setChatInput] = useState('');
+  const [selectedMentions, setSelectedMentions] = useState<AppUser[]>([]);
+  const [mentionPickerMode, setMentionPickerMode] = useState<
+    'at_typing' | 'button' | null
+  >(null);
+  const [mentionQuery, setMentionQuery] = useState('');
+  const chatInputRef = useRef<HTMLInputElement>(null);
 
   // Action Modals
   const [financialModalOpen, setFinancialModalOpen] = useState(false);
@@ -248,7 +274,29 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
 
   useEffect(() => {
     setSelectedAccountingEntry(null);
+    setChatInput('');
+    setSelectedMentions([]);
+    setMentionPickerMode(null);
+    setMentionQuery('');
   }, [customer.id]);
+
+  const groupNameById = useMemo(
+    () => new Map(userGroups.map((g) => [g.id, g.name])),
+    [userGroups]
+  );
+
+  const filteredMentionableUsers = useMemo(() => {
+    const q = mentionQuery.trim().toLowerCase();
+    return mentionableUsers.filter((u) => {
+      if (!q) return true;
+      const gName = groupNameById.get(u.groupId) ?? '';
+      return (
+        u.fullName.toLowerCase().includes(q) ||
+        u.roleTitle.toLowerCase().includes(q) ||
+        gName.toLowerCase().includes(q)
+      );
+    });
+  }, [mentionableUsers, mentionQuery, groupNameById]);
 
   const accountingEntries = useMemo(
     () => getCustomerAccountingEntries(customer, orders),
@@ -434,11 +482,84 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
     setContactModal({ open: false, editing: null });
   };
 
+  const handleChatInputChange = (val: string) => {
+    setChatInput(val);
+    const match = val.match(/(?:^|\s)@([^\n@]*)$/);
+    if (match) {
+      setMentionPickerMode('at_typing');
+      setMentionQuery(match[1] ?? '');
+    } else if (mentionPickerMode === 'at_typing') {
+      setMentionPickerMode(null);
+      setMentionQuery('');
+    }
+  };
+
+  const handleSelectMentionUser = (user: AppUser) => {
+    setSelectedMentions((prev) =>
+      prev.some((m) => m.id === user.id) ? prev : [...prev, user]
+    );
+
+    setChatInput((prev) => {
+      if (mentionPickerMode === 'at_typing') {
+        const replaced = prev.replace(/(^|\s)@([^\n@]*)$/, `$1@${user.fullName} `);
+        return replaced;
+      }
+      if (prev.includes(`@${user.fullName}`)) return prev;
+      const needsSpace = prev.length > 0 && !prev.endsWith(' ');
+      return `${prev}${needsSpace ? ' ' : ''}@${user.fullName} `;
+    });
+
+    setMentionPickerMode(null);
+    setMentionQuery('');
+    chatInputRef.current?.focus();
+  };
+
+  const handleRemoveMentionTag = (userId: string) => {
+    setSelectedMentions((prev) => prev.filter((u) => u.id !== userId));
+  };
+
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    onAddChatMessage(customer.id, chatInput.trim());
+    const cleanText = chatInput.trim();
+    if (!cleanText) return;
+
+    const mentionedMap = new Map<string, AppUser>();
+    for (const u of selectedMentions) {
+      mentionedMap.set(u.id, u);
+    }
+    for (const u of mentionableUsers) {
+      if (cleanText.includes(`@${u.fullName}`)) {
+        mentionedMap.set(u.id, u);
+      }
+    }
+    const finalMentions = Array.from(mentionedMap.values());
+    const toName =
+      finalMentions.length > 0
+        ? finalMentions.map((u) => u.fullName).join('، ')
+        : undefined;
+
+    onAddChatMessage(
+      customer.id,
+      cleanText,
+      toName,
+      currentUser?.fullName,
+      finalMentions.map((u) => ({ id: u.id, fullName: u.fullName }))
+    );
+
+    if (finalMentions.length > 0 && onNotifyMentions) {
+      onNotifyMentions(finalMentions, cleanText, customer);
+      onNotify(
+        'پیام منشن ارسال شد',
+        `پیام شما به چت شخصی ${finalMentions.map((u) => u.fullName).join('، ')} با لینک مستقیم این طرف حساب ارسال گردید.`,
+        'گفتگوی طرف حساب',
+        'success'
+      );
+    }
+
     setChatInput('');
+    setSelectedMentions([]);
+    setMentionPickerMode(null);
+    setMentionQuery('');
   };
 
   const handleSubmitAssign = (e: React.FormEvent) => {
@@ -1451,8 +1572,16 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
                     <span className="text-[11px] font-semibold text-blue-700 mb-1">
                       از {msg.from} به {msg.to}
                     </span>
-                    <div className="max-w-[92%] px-3 py-2 rounded-xl rounded-tl-xs bg-[#fdeef2] border border-rose-200/80 text-xs text-slate-800 leading-relaxed shadow-2xs">
-                      {msg.text}
+                    <div className="max-w-[92%] px-3 py-2 rounded-xl rounded-tl-xs bg-[#fdeef2] border border-rose-200/80 text-xs text-slate-800 leading-relaxed shadow-2xs space-y-1.5">
+                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                      {msg.mentionedNames && msg.mentionedNames.length > 0 && (
+                        <div className="pt-1 border-t border-rose-200/70 flex flex-wrap items-center gap-1 text-[10px] text-[#0f5864] font-semibold">
+                          <AtSign className="w-3 h-3 shrink-0" />
+                          <span>
+                            ارجاع در چت شخصی: {msg.mentionedNames.join('، ')}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1460,25 +1589,122 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
             )}
           </div>
 
-          <form
-            onSubmit={handleSendChat}
-            className="p-2.5 bg-white border-t border-sky-200/80 flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder="متن پیام خود را وارد کنید..."
-              className="flex-1 h-10 px-3 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f5864] focus:bg-white"
-            />
-            <button
-              type="submit"
-              aria-label="ارسال پیام"
-              className="w-10 h-10 rounded-lg bg-[#0f5864] text-white hover:bg-[#0b434d] flex items-center justify-center transition-colors shrink-0"
+          {/* Mention Autocomplete / Picker + Chat Composer */}
+          <div className="relative bg-white border-t border-sky-200/80">
+            {mentionPickerMode !== null && (
+              <div className="absolute bottom-full inset-x-2 mb-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-20 overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-700 inline-flex items-center gap-1">
+                    <AtSign className="w-3.5 h-3.5 text-[#0f5864]" />
+                    انتخاب کاربر مجاز برای منشن
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMentionPickerMode(null);
+                      setMentionQuery('');
+                    }}
+                    className="text-slate-400 hover:text-slate-700 p-0.5 rounded"
+                    aria-label="بستن فهرست منشن"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {mentionableUsers.length === 0 ? (
+                  <div className="p-3 text-[11px] text-amber-800 bg-amber-50 leading-relaxed">
+                    در حال حاضر هیچ گروه کاربری مجوز «منشن شدن در گفتگوی طرف حساب» را در بخش سطح دسترسی ندارد.
+                  </div>
+                ) : filteredMentionableUsers.length === 0 ? (
+                  <div className="p-3 text-[11px] text-slate-500 text-center">
+                    کاربر مجازی مطابق جستجو یافت نشد.
+                  </div>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-100">
+                    {filteredMentionableUsers.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => handleSelectMentionUser(u)}
+                        className="w-full px-3 py-2 text-right hover:bg-sky-50 transition-colors flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {u.fullName}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {u.roleTitle}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold shrink-0">
+                          {groupNameById.get(u.groupId) ?? 'کاربر'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {selectedMentions.length > 0 && (
+              <div className="px-2.5 pt-2 flex flex-wrap items-center gap-1.5">
+                {selectedMentions.map((u) => (
+                  <span
+                    key={u.id}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 border border-sky-200 text-[#0f5864] text-[11px] font-bold"
+                  >
+                    <span>@{u.fullName}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMentionTag(u.id)}
+                      aria-label={`حذف منشن ${u.fullName}`}
+                      className="text-sky-700 hover:text-rose-700"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSendChat}
+              className="p-2.5 flex items-center gap-1.5"
             >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
+              <button
+                type="button"
+                onClick={() =>
+                  setMentionPickerMode((prev) =>
+                    prev === 'button' ? null : 'button'
+                  )
+                }
+                title="منشن کاربر مجاز (ارسال به چت شخصی)"
+                aria-label="منشن کاربر مجاز"
+                className={`w-10 h-10 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+                  mentionPickerMode !== null
+                    ? 'bg-[#0f5864] text-white border-[#0f5864]'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-sky-50 hover:text-[#0f5864] hover:border-sky-300'
+                }`}
+              >
+                <AtSign className="w-4 h-4" />
+              </button>
+              <input
+                ref={chatInputRef}
+                type="text"
+                value={chatInput}
+                onChange={(e) => handleChatInputChange(e.target.value)}
+                placeholder="متن پیام یا @ برای منشن..."
+                className="flex-1 h-10 px-3 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f5864] focus:bg-white"
+              />
+              <button
+                type="submit"
+                aria-label="ارسال پیام"
+                className="w-10 h-10 rounded-lg bg-[#0f5864] text-white hover:bg-[#0b434d] flex items-center justify-center transition-colors shrink-0"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
         </aside>
       </div>
 

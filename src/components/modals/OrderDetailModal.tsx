@@ -12,6 +12,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  Hourglass,
   Lock,
   MapPin,
   PackageCheck,
@@ -51,19 +52,14 @@ import {
   getShippingWeight,
   getStatusLabel,
 } from '../../utils/formatters';
+import {
+  getOutOfStockOrderItems,
+  resolveOrderFulfillmentType,
+} from '../../utils/orderFulfillment';
 import { AudioRecordingPlayer } from '../AudioRecordingPlayer';
 import { CreditStandingTag } from '../CreditStandingTag';
+import { OrderFulfillmentBadge } from '../OrderFulfillmentBadge';
 import { ReturnResolutionBox } from '../ReturnResolutionBox';
-
-function normalizePersianProductName(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .replace(/\u200c/g, ' ')
-    .replace(/\s+/g, ' ');
-}
 
 interface OrderDetailModalProps {
   order: Order | null;
@@ -170,14 +166,12 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
   if (!order) return null;
 
-  const outOfStockNames = new Set<string>();
-  for (const inv of inventoryItems) {
-    if (inv.totalWeight <= 0) {
-      outOfStockNames.add(normalizePersianProductName(inv.name));
-    }
-  }
-  const isProductOutOfStock = (productName: string): boolean =>
-    outOfStockNames.has(normalizePersianProductName(productName));
+  const outOfStockItems = getOutOfStockOrderItems(order.items, inventoryItems);
+  const outOfStockSet = new Set(outOfStockItems.map((it) => it.id));
+  const isProductOutOfStock = (itemId: string): boolean =>
+    outOfStockSet.has(itemId);
+  const fulfillmentType = resolveOrderFulfillmentType(order, inventoryItems);
+  const isPreOrder = fulfillmentType === 'pre_order';
 
   const returnedToSales = order.status === 'returned_to_sales';
   const pendingManagement = order.status === 'pending_management_approval';
@@ -540,13 +534,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             {access.canView('field_order_code') && (
               <div className="text-[13px]">
                 <span className="block text-[11px] text-slate-500 mb-0.5">کد سفارش</span>
-                <span
-                  className={`tabular-nums text-base sm:text-lg font-bold ${
-                    rejected || returned ? 'text-red-700' : 'text-[#0056b3]'
-                  }`}
-                >
-                  {order.code}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`tabular-nums text-base sm:text-lg font-bold ${
+                      rejected || returned ? 'text-red-700' : 'text-[#0056b3]'
+                    }`}
+                  >
+                    {order.code}
+                  </span>
+                  <OrderFulfillmentBadge type={fulfillmentType} />
+                </div>
               </div>
             )}
 
@@ -688,6 +685,30 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
               </div>
             )}
 
+          {/* Fulfillment Allocation Guardrail Banner for Production & Shipping */}
+          {(department === 'production' || department === 'shipping') && (
+            isPreOrder ? (
+              <div className="px-4 sm:px-5 py-3 bg-violet-50 text-violet-950 text-xs sm:text-[13px] flex items-start gap-2.5 border-b border-violet-200">
+                <Hourglass className="w-4 h-4 shrink-0 text-violet-700 mt-0.5" />
+                <div className="space-y-0.5 leading-relaxed">
+                  <div className="font-bold text-violet-900">
+                    سفارش پیش‌سفارش — احتیاط در تخصیص بار موجود
+                  </div>
+                  <div className="text-violet-800">
+                    در زمان ثبت این سفارش حداقل یک قلم موجودی قابل فروش کافی نداشته است. لطفاً پیش از توزین، بسته‌بندی یا ارسال اطمینان حاصل کنید بار موجود مشتریان «فروش قطعی» اشتباهاً برای این سفارش مصرف نشود.
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="px-4 sm:px-5 py-2.5 bg-emerald-50 text-emerald-950 text-xs flex items-center gap-2 border-b border-emerald-200">
+                <PackageCheck className="w-4 h-4 shrink-0 text-emerald-700" />
+                <span className="font-bold text-emerald-900">
+                  فروش قطعی — در زمان ثبت سفارش موجودی قابل فروش مثبت بوده است (تخصیص و بسته‌بندی از موجودی تاییدشده مجاز است).
+                </span>
+              </div>
+            )
+          )}
+
           {/* Production Notes (also shown in Sales & Management full view) */}
           {(department === 'production' ||
             department === 'sales' ||
@@ -799,7 +820,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 <div className={`sm:hidden divide-y divide-slate-100 ${rejected ? 'opacity-60' : ''}`}>
                   {order.items.map((item) => {
                     const weighed = item.producedWeight !== null;
-                    const outOfStock = isProductOutOfStock(item.productName);
+                    const outOfStock = isProductOutOfStock(item.id);
                     return (
                       <div
                         key={item.id}
@@ -903,7 +924,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     <tbody className="divide-y divide-slate-100">
                       {order.items.map((item) => {
                         const weighed = item.producedWeight !== null;
-                        const outOfStock = isProductOutOfStock(item.productName);
+                        const outOfStock = isProductOutOfStock(item.id);
                         return (
                           <tr
                             key={item.id}

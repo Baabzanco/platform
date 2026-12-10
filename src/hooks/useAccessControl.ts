@@ -17,6 +17,7 @@ import {
 } from '../types/permissions';
 
 const ACCESS_STORAGE_KEY = 'order_access_groups_v2';
+const ACTIVE_USER_STORAGE_KEY = 'order_active_user_id_v1';
 
 interface PersistedGroupAccessState {
   groups: UserGroup[];
@@ -91,6 +92,13 @@ export function useAccessControl() {
   const [users, setUsers] = useState<AppUser[]>(
     () => loadInitialGroupAccessState().users
   );
+  const [activeUserId, setActiveUserId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_USER_STORAGE_KEY) || 'user-admin';
+    } catch {
+      return 'user-admin';
+    }
+  });
 
   useEffect(() => {
     try {
@@ -101,11 +109,25 @@ export function useAccessControl() {
     }
   }, [groups, users]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(ACTIVE_USER_STORAGE_KEY, activeUserId);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [activeUserId]);
+
   const currentUser = useMemo(
     () =>
-      users.find((u) => u.id === 'user-admin' || u.isSystemAdmin) ?? users[0],
-    [users]
+      users.find((u) => u.id === activeUserId) ??
+      users.find((u) => u.id === 'user-admin' || u.isSystemAdmin) ??
+      users[0],
+    [users, activeUserId]
   );
+
+  const switchCurrentUser = useCallback((userId: string) => {
+    setActiveUserId(userId);
+  }, []);
 
   const currentUserGroup = useMemo(() => {
     if (!currentUser) return groups[0];
@@ -302,7 +324,9 @@ export function useAccessControl() {
   const resetAccessControl = useCallback(() => {
     setGroups(INITIAL_USER_GROUPS);
     setUsers(INITIAL_APP_USERS);
+    setActiveUserId('user-admin');
     localStorage.removeItem(ACCESS_STORAGE_KEY);
+    localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
   }, []);
 
   return {
@@ -310,6 +334,7 @@ export function useAccessControl() {
     users,
     currentUser,
     currentUserGroup,
+    switchCurrentUser,
     toggleGroupPermission,
     setGroupSubgroupPermissions,
     setGroupCategoryPermissions,

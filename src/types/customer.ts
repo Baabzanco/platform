@@ -103,6 +103,8 @@ export interface CustomerChatMessage {
   to: string;
   text: string;
   timestampLabel: string;
+  mentionedUserIds?: string[];
+  mentionedNames?: string[];
 }
 
 export interface CustomerEventItem {

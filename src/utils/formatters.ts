@@ -131,6 +131,7 @@ export function buildPreparationSummary(orders: Order[]): {
         orderCode: order.code,
         deliverySlot: order.deliverySlot,
         createdAt: order.createdAt,
+        fulfillmentType: order.fulfillmentType,
         requestedWeight: item.requestedWeight,
         producedWeight: item.producedWeight,
       };

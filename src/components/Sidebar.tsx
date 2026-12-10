@@ -7,6 +7,7 @@ import {
   MonitorPlay,
   MoreHorizontal,
   Navigation,
+  PackagePlus,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -84,6 +85,12 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
         label: 'موجودی اقلام',
         shortLabel: 'موجودی',
         icon: Boxes,
+      },
+      {
+        id: 'supply_management',
+        label: 'مدیریت تامین',
+        shortLabel: 'تامین',
+        icon: PackagePlus,
       },
       {
         id: 'management',
@@ -174,6 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     activePage === 'in_person_sales' ||
     activePage === 'management' ||
     activePage === 'inventory' ||
+    activePage === 'supply_management' ||
     activePage === 'driver' ||
     activePage === 'access' ||
     activePage === 'customers' ||
@@ -474,6 +482,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Boxes className="w-5 h-5 shrink-0" />
                 <span>موجودی اقلام</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onSelectPage('supply_management');
+                }}
+                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors ${
+                  activePage === 'supply_management'
+                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
+                    : 'text-slate-800 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <PackagePlus className="w-5 h-5 shrink-0" />
+                  <span>مدیریت تامین</span>
+                </span>
+                {getBadgeCount('supply_management') > 0 && (
+                  <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
+                    {getBadgeCount('supply_management')}
+                  </span>
+                )}
               </button>
 
               <button

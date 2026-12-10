@@ -8,6 +8,7 @@ export type PermissionKey =
   | 'section_management'
   | 'section_production'
   | 'section_prep_matrix'
+  | 'section_supply_management'
   | 'section_finance'
   | 'section_shipping'
   | 'section_driver'
@@ -68,6 +69,7 @@ export type PermissionKey =
   | 'section_customer_accounting'
   | 'section_customer_contacts'
   | 'section_customer_events_chat'
+  | 'action_customer_chat_mention'
   // ==================== 3. TRAINING MEDIA CATEGORY ====================
   | 'section_product_photos'
   | 'action_product_photos_upload'
