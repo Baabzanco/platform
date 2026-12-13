@@ -37,13 +37,7 @@ interface DriverPageProps {
   onOpenDriverReturn: (order: Order) => void;
 }
 
-type DriverFilter =
-  | 'all'
-  | 'rejected_docs'
-  | 'pending'
-  | 'no_location'
-  | 'completed'
-  | 'returned';
+
 
 function getDocCount(order: Order): number {
   let count = 0;
@@ -101,7 +95,6 @@ export const DriverPage: React.FC<DriverPageProps> = ({
   onOpenDriverReturn,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filter, setFilter] = useState<DriverFilter>('all');
   const [driverFilter, setDriverFilter] = useState<string>('all');
 
   // Show orders approved and handed off by Shipping (واحد ارسال) + driver-visible returns,
@@ -166,21 +159,6 @@ export const DriverPage: React.FC<DriverPageProps> = ({
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return slotSortedDayOrders.filter((order) => {
-      const isReturned = isDriverVisibleReturn(order);
-      const isFullRet = isReturned && !isPartialReturnOrder(order);
-      const completed = !isFullRet && Boolean(order.driverDelivery?.sentToFinance);
-      const rejectedDocs = isDriverDocsRejected(order);
-
-      const matchesFilter =
-        filter === 'all' ||
-        (filter === 'rejected_docs' && rejectedDocs) ||
-        (filter === 'pending' && !isFullRet && !completed) ||
-        (filter === 'no_location' && !isFullRet && !order.customerLocation) ||
-        (filter === 'completed' && completed) ||
-        (filter === 'returned' && isReturned);
-
-      if (!matchesFilter) return false;
-
       if (driverFilter !== 'all' && order.driverName !== driverFilter) {
         return false;
       }
@@ -194,7 +172,7 @@ export const DriverPage: React.FC<DriverPageProps> = ({
         order.deliverySlot.toLowerCase().includes(q)
       );
     });
-  }, [slotSortedDayOrders, searchQuery, filter, driverFilter]);
+  }, [slotSortedDayOrders, searchQuery, driverFilter]);
 
   return (
     <div className="flex flex-col gap-3.5 sm:gap-4 w-full">
@@ -306,53 +284,6 @@ export const DriverPage: React.FC<DriverPageProps> = ({
             ))}
           </select>
         </div>
-
-        <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 rounded-xl sm:rounded-lg">
-            {(
-              [
-                { id: 'all', label: 'همه' },
-                ...(rejectedDocsCount > 0
-                  ? [
-                      {
-                        id: 'rejected_docs' as DriverFilter,
-                        label: `عکس مجدد (${toPersianDigits(rejectedDocsCount)})`,
-                        isDanger: true,
-                      },
-                    ]
-                  : []),
-                { id: 'pending', label: 'در انتظار تحویل' },
-                { id: 'no_location', label: 'بدون لوکیشن' },
-                { id: 'completed', label: 'تکمیل‌شده' },
-                {
-                  id: 'returned',
-                  label:
-                    returnedCount > 0
-                      ? `مرجوعی (${toPersianDigits(returnedCount)})`
-                      : 'مرجوعی',
-                  isDanger: returnedCount > 0,
-                },
-              ] as Array<{ id: DriverFilter; label: string; isDanger?: boolean }>
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFilter(f.id)}
-                className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  filter === f.id
-                    ? f.isDanger
-                      ? 'bg-red-600 text-white shadow-xs'
-                      : 'bg-white text-slate-900 shadow-xs'
-                    : f.isDanger
-                      ? 'text-red-700 hover:text-red-900'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
 
       {/* Time-Slot Sorted Driver Order Cards */}
@@ -369,7 +300,6 @@ export const DriverPage: React.FC<DriverPageProps> = ({
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
-                  setFilter('all');
                   setDriverFilter('all');
                 }}
                 className="min-h-[44px] px-5 py-2 text-xs font-semibold text-[#0f5864] bg-white border border-[#0f5864] rounded-xl hover:bg-[#0f5864] hover:text-white transition-colors"
@@ -399,9 +329,7 @@ export const DriverPage: React.FC<DriverPageProps> = ({
             const hasLocation = Boolean(order.customerLocation);
 
             const showOtherDivider =
-              filter === 'all' &&
-              rejectedDocsCount > 0 &&
-              idx === rejectedDocsCount;
+              rejectedDocsCount > 0 && idx === rejectedDocsCount;
 
             const cardBorderClass = rejectedDocs
               ? 'border-2 border-red-500 bg-red-50/35 shadow-md ring-2 ring-red-500/20'
@@ -436,7 +364,7 @@ export const DriverPage: React.FC<DriverPageProps> = ({
                         <RotateCcw className="w-4 h-4 shrink-0" />
                         {isPartialReturn
                           ? returnRecord.stage === 'awaiting_shipping_receive'
-                            ? 'مرجوعی جزئی (در انتظار ارسال) — تحویل باقی‌مانده و ارسال عکس فاکتور و رسید الزامی است'
+                            ? 'مرجوعی جزئی (در انتظار ارسال) — تحویل باقی‌مانده و ارسال عکس فاکتور الزامی است'
                             : returnRecord.stage === 'completed'
                               ? 'مرجوعی جزئی تایید نهایی شد'
                               : 'مرجوعی جزئی تحویل ارسال شد — در انتظار تایید تولید و صدور فاکتور'
@@ -498,15 +426,20 @@ export const DriverPage: React.FC<DriverPageProps> = ({
                   )}
 
                   {/* Teal Banner when Ready to Complete */}
-                  {needsDeliveryDocs && !completed && !rejectedDocs && docCount === 2 && (
-                    <div className="no-print px-4 py-2 bg-[#0f5864] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Camera className="w-4 h-4 shrink-0" />
-                        هر دو عکس بارگذاری شد — آماده ثبت اتمام تحویل
-                      </span>
-                      <span className="text-[11px] opacity-95">بزنید برای اتمام</span>
-                    </div>
-                  )}
+                  {needsDeliveryDocs &&
+                    !completed &&
+                    !rejectedDocs &&
+                    Boolean(order.driverDelivery?.invoicePhoto) && (
+                      <div className="no-print px-4 py-2 bg-[#0f5864] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Camera className="w-4 h-4 shrink-0" />
+                          {docCount === 2
+                            ? 'عکس فاکتور و رسید بارگذاری شد — آماده ثبت اتمام تحویل'
+                            : 'عکس فاکتور بارگذاری شد — آماده ثبت اتمام تحویل'}
+                        </span>
+                        <span className="text-[11px] opacity-95">بزنید برای اتمام</span>
+                      </div>
+                    )}
 
                   {/* Main Clickable Order Body */}
                   <button
@@ -575,9 +508,9 @@ export const DriverPage: React.FC<DriverPageProps> = ({
                                 ? 'text-red-700'
                                 : completed
                                   ? 'text-emerald-700'
-                                  : docCount === 2
+                                  : order.driverDelivery?.invoicePhoto
                                     ? 'text-[#0f5864]'
-                                    : docCount === 1
+                                    : order.driverDelivery?.paymentReceiptPhoto
                                       ? 'text-amber-700'
                                       : 'text-slate-500'
                             }`}
@@ -588,13 +521,13 @@ export const DriverPage: React.FC<DriverPageProps> = ({
                                 ? 'رد شده · عکاسی مجدد'
                                 : completed
                                   ? 'ارسال‌شده به فاکتور'
-                                  : docCount === 2
-                                    ? '۲ از ۲ · آماده اتمام'
-                                    : docCount === 1
-                                      ? order.driverDelivery?.invoicePhoto
-                                        ? '۱ از ۲ · رسید باقی‌مانده'
-                                        : '۱ از ۲ · فاکتور باقی‌مانده'
-                                      : '۰ از ۲ · ثبت عکس'}
+                                  : order.driverDelivery?.invoicePhoto
+                                    ? order.driverDelivery?.paymentReceiptPhoto
+                                      ? 'فاکتور و رسید · آماده اتمام'
+                                      : 'فاکتور ثبت شد · آماده اتمام'
+                                    : order.driverDelivery?.paymentReceiptPhoto
+                                      ? 'رسید ثبت شد · فاکتور باقی‌مانده'
+                                      : 'فاکتور الزامی · ثبت عکس'}
                           </span>
                         </div>
                       </div>

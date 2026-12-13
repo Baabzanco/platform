@@ -135,7 +135,7 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
   const invoicePhoto = order.driverDelivery?.invoicePhoto;
   const paymentReceiptPhoto = order.driverDelivery?.paymentReceiptPhoto;
   const hasLocation = Boolean(order.customerLocation);
-  const bothUploaded = Boolean(invoicePhoto && paymentReceiptPhoto);
+  const hasRequiredDocs = Boolean(invoicePhoto);
   const completed = Boolean(order.driverDelivery?.sentToFinance);
   const financeVerified = Boolean(order.driverDelivery?.financeVerified);
   const financeRejected = Boolean(
@@ -149,7 +149,7 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
   );
   const hasUnresolvedRejectedDoc = needsInvoiceRetake || needsReceiptRetake;
   const readyToSubmit =
-    hasLocation && bothUploaded && !hasUnresolvedRejectedDoc;
+    hasLocation && hasRequiredDocs && !hasUnresolvedRejectedDoc;
 
   const missingRequirements: string[] = [];
   if (!hasLocation) {
@@ -162,8 +162,6 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
   }
   if (needsReceiptRetake) {
     missingRequirements.push('ثبت مجدد عکس رسید پرداخت (رد شده)');
-  } else if (!paymentReceiptPhoto) {
-    missingRequirements.push('ثبت عکس رسید پرداخت');
   }
 
   const handleFileChange = async (
@@ -215,7 +213,7 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                 <RotateCcw className="w-4 h-4 shrink-0" />
                 {isPartialReturn
                   ? returnStage === 'awaiting_shipping_receive'
-                    ? 'مرجوعی جزئی ثبت شد (در انتظار ارسال) — تحویل باقی‌مانده و ارسال عکس فاکتور و رسید الزامی است'
+                    ? 'مرجوعی جزئی ثبت شد (در انتظار ارسال) — تحویل باقی‌مانده و ارسال عکس فاکتور الزامی است'
                     : returnStage === 'completed'
                       ? 'مرجوعی جزئی تایید نهایی شد'
                       : 'مرجوعی جزئی در ارسال تحویل گرفته شد — در انتظار تایید تولید و صدور فاکتور'
@@ -587,15 +585,16 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                     {financeRejected
                       ? 'عکس موردنظر را با کیفیت و نور مناسب مجدداً ثبت کنید و در صورت نبود لوکیشن، موقعیت مشتری را ثبت کرده و سپس ارسال مجدد را بزنید.'
                       : isPartialReturn
-                        ? `به‌دلیل مرجوعی جزئی، برای ${formatWeight(netDeliveredTotalKg)} بار تحویل‌داده‌شده به مشتری همچنان ثبت لوکیشن و ارسال عکس فاکتور و رسید پرداخت الزامی است.`
-                        : 'پس از ثبت لوکیشن مشتری و آپلود عکس فاکتور و رسید پرداخت، دکمه «اتمام تحویل» فعال می‌شود.'}
+                        ? `به‌دلیل مرجوعی جزئی، برای ${formatWeight(netDeliveredTotalKg)} بار تحویل‌داده‌شده به مشتری ثبت لوکیشن و ارسال عکس فاکتور الزامی است (عکس رسید پرداخت اختیاری است).`
+                        : 'پس از ثبت لوکیشن مشتری و آپلود عکس فاکتور، دکمه «اتمام تحویل» فعال می‌شود. عکس رسید پرداخت اختیاری است.'}
                   </p>
                 </div>
                 <span className="tabular-nums text-xs font-bold text-[#0f5864]">
-                  {toPersianDigits(
-                    (invoicePhoto ? 1 : 0) + (paymentReceiptPhoto ? 1 : 0)
-                  )}{' '}
-                  از ۲ مدرک
+                  {invoicePhoto
+                    ? paymentReceiptPhoto
+                      ? 'فاکتور و رسید ثبت شد'
+                      : 'فاکتور ثبت شد'
+                    : 'فاکتور الزامی · رسید اختیاری'}
                 </span>
               </div>
 
@@ -766,14 +765,14 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                           ? 'text-red-700'
                           : paymentReceiptPhoto
                             ? 'text-emerald-700'
-                            : 'text-amber-700'
+                            : 'text-slate-500'
                       }`}
                     >
                       {needsReceiptRetake
                         ? 'رد شده · نیاز به عکس مجدد'
                         : paymentReceiptPhoto
                           ? 'ثبت شد'
-                          : 'الزامی'}
+                          : 'اختیاری'}
                     </span>
                   </div>
 
@@ -853,7 +852,7 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                     <div className="flex flex-col items-center justify-center text-center py-5 px-3 border border-dashed border-slate-300 rounded-xl bg-white">
                       <Camera className="w-7 h-7 text-slate-400 mb-2" />
                       <p className="text-xs text-slate-500 mb-3 leading-relaxed">
-                        تصویر رسید کارت‌خوان یا واریز مشتری را ثبت یا آپلود کنید
+                        در صورت وجود، تصویر رسید کارت‌خوان یا واریز مشتری را ثبت یا آپلود کنید (اختیاری)
                       </p>
                       <button
                         type="button"
@@ -902,7 +901,9 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                     ? returnStage === 'awaiting_shipping_receive'
                       ? 'مدارک بخش تحویل‌داده‌شده ثبت شد؛ پس از تایید بار مرجوعی توسط واحد ارسال، برای صدور فاکتور ارسال می‌شود.'
                       : 'مدارک بخش تحویل‌داده‌شده ثبت و به واحد صدور فاکتور ارسال گردید.'
-                    : 'تحویل تکمیل شد و عکس فاکتور و رسید پرداخت به بخش صدور فاکتور ارسال گردید.'}
+                    : paymentReceiptPhoto
+                      ? 'تحویل تکمیل شد و عکس فاکتور و رسید پرداخت به بخش صدور فاکتور ارسال گردید.'
+                      : 'تحویل تکمیل شد و عکس فاکتور به بخش صدور فاکتور ارسال گردید.'}
                 </span>
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                   {!isPartialReturn && (
@@ -941,7 +942,9 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                     ? 'لوکیشن و مدارک اصلاحی کامل هستند و آماده ارسال مجدد به واحد صدور فاکتور می‌باشند.'
                     : isPartialReturn
                       ? 'لوکیشن و مدارک بخش تحویل‌داده‌شده کامل هستند و آماده ارسال به صدور فاکتور می‌باشند.'
-                      : 'لوکیشن مشتری و هر دو مدرک ثبت شدند و آماده ارسال به بخش صدور فاکتور هستند.'}
+                      : paymentReceiptPhoto
+                        ? 'لوکیشن مشتری و مدارک تحویل ثبت شدند و آماده ارسال به بخش صدور فاکتور هستند.'
+                        : 'لوکیشن مشتری و عکس فاکتور ثبت شدند و آماده ارسال به بخش صدور فاکتور هستند.'}
                 </span>
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                   {!isPartialReturn && (

@@ -193,6 +193,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   onDismissAnnouncement,
   onNotify,
 }) => {
+
   const [activeTempTab, setActiveTempTab] = useState<InventoryTempTab>('fresh');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('همه اقلام');
@@ -215,7 +216,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const [calibrateItemId, setCalibrateItemId] = useState<string | null>(null);
   const [historyItemId, setHistoryItemId] = useState<string | null>(null);
   const [announceOpen, setAnnounceOpen] = useState(false);
-  const [resetWarehouseOpen, setResetWarehouseOpen] = useState(false);
+
 
   // Edit Product Modal Form State
   const [editName, setEditName] = useState('');
@@ -319,8 +320,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       chargeItemId !== null ||
       calibrateItemId !== null ||
       historyItemId !== null ||
-      announceOpen ||
-      resetWarehouseOpen;
+      announceOpen;
     if (!anyOpen) return;
 
     const handleKey = (e: KeyboardEvent) => {
@@ -333,7 +333,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         setCalibrateItemId(null);
         setHistoryItemId(null);
         setAnnounceOpen(false);
-        setResetWarehouseOpen(false);
       }
     };
     window.addEventListener('keydown', handleKey);
@@ -347,7 +346,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     calibrateItemId,
     historyItemId,
     announceOpen,
-    resetWarehouseOpen,
   ]);
 
   const { freshItems, frozenItems } = useMemo(() => {
@@ -911,78 +909,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
           </h1>
         </div>
 
-        {/* Clean Unboxed Metadata Strip (Zero Pills) */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
-          <span>
-            کل اقلام:{' '}
-            <strong className="text-slate-900">
-              {toPersianDigits(stats.total)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            موجود:{' '}
-            <strong className="text-emerald-700">
-              {toPersianDigits(stats.inStockCount)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            ناموجود:{' '}
-            <strong className="text-red-600">
-              {toPersianDigits(stats.outOfStockCount)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            تازه:{' '}
-            <strong className="text-[#0f5864]">
-              {toPersianDigits(stats.freshCount)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            منجمد:{' '}
-            <strong className="text-sky-700">
-              {toPersianDigits(stats.frozenCount)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            اولویت فروش:{' '}
-            <strong className="text-amber-700">
-              {toPersianDigits(stats.priorityCount)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            فروش اورژانسی:{' '}
-            <strong className="text-rose-700">
-              {toPersianDigits(stats.emergencyCount)}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-slate-300">
-            ·
-          </span>
-          <span>
-            جمع وزن انبار:{' '}
-            <strong className="text-[#0f5864]">
-              {formatKg(stats.totalWarehouseKg)}
-            </strong>
-          </span>
-        </div>
       </header>
 
       {/* Active Announcements Banner (if any) */}
@@ -1114,14 +1040,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               <span>ایجاد اعلان</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setResetWarehouseOpen(true)}
-              className="flex-1 md:flex-none h-11 px-4 rounded-xl bg-red-50/50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              <span>ریست انبار</span>
-            </button>
+
           </div>
         </div>
 
@@ -3324,93 +3243,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         </div>
       )}
 
-      {/* ==================== MODAL: ریست انبار ==================== */}
-      {resetWarehouseOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="ریست انبار"
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1.5px] flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setResetWarehouseOpen(false);
-          }}
-        >
-          <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 bg-red-50 border-b border-red-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-red-800">
-                <RotateCcw className="w-4 h-4 shrink-0" />
-                <h2 className="text-sm font-bold">ریست موجودی انبار</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setResetWarehouseOpen(false)}
-                aria-label="بستن"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-red-700 hover:bg-red-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-3 text-xs text-slate-700 leading-relaxed">
-              <p>
-                با انتخاب <strong>«صفر کردن کل موجودی»</strong>، وزن کل انبار تمامی اقلام روی <strong>۰ کیلو</strong> قرار می‌گیرد (بدون تغییر در اولویت فروش) و هشدار عدم موجودی در پنل فروش فعال می‌شود.
-              </p>
-              <p className="text-slate-500">
-                همچنین می‌توانید موجودی اولیه نمونه را مجدداً بازیابی کنید.
-              </p>
-            </div>
-
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onResetInventoryDemo();
-                  setExpandedItemId(null);
-                  setCardPriceDrafts({});
-                  onNotify(
-                    'موجودی نمونه بازیابی شد',
-                    'موجودی اولیه تمامی اقلام انبار بازنشانی شد.',
-                    'موجودی اقلام',
-                    'info'
-                  );
-                  setResetWarehouseOpen(false);
-                }}
-                className="px-3.5 py-2 rounded-lg text-xs font-bold text-[#0f5864] bg-white border border-[#0f5864]/40 hover:bg-[#0f5864] hover:text-white transition-colors whitespace-nowrap"
-              >
-                بازیابی موجودی نمونه
-              </button>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResetWarehouseOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 whitespace-nowrap"
-                >
-                  انصراف
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onZeroAllWarehouse();
-                    setExpandedItemId(null);
-                    setCardPriceDrafts({});
-                    onNotify(
-                      'انبار ریست شد',
-                      'موجودی تمامی اقلام انبار روی ۰ کیلو قرار گرفت.',
-                      'ریست انبار',
-                      'warning'
-                    );
-                    setResetWarehouseOpen(false);
-                  }}
-                  className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition-colors whitespace-nowrap"
-                >
-                  صفر کردن کل موجودی
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

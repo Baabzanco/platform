@@ -38,13 +38,6 @@ interface ProductionPageProps {
 }
 
 type ProdTab = 'orders' | 'prep';
-type ProdFilter =
-  | 'all'
-  | 'in_progress'
-  | 'completed'
-  | 'returned_to_sales'
-  | 'returned'
-  | 'rejected';
 
 function isAwaitingShippingReturn(order: Order): boolean {
   return (
@@ -107,7 +100,6 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<ProdTab>('orders');
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ProdFilter>('all');
   const [fulfillmentFilter, setFulfillmentFilter] = useState<
     'all' | OrderFulfillmentType
   >('all');
@@ -135,17 +127,6 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
   const sortedAndFilteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = productionVisibleOrders.filter((order) => {
-      const matchesFilter =
-        statusFilter === 'all' ||
-        (statusFilter === 'in_progress' && order.status === 'in_production') ||
-        (statusFilter === 'completed' && isCompletedInProd(order)) ||
-        (statusFilter === 'returned_to_sales' &&
-          order.status === 'returned_to_sales') ||
-        (statusFilter === 'returned' && isReturnVisibleToProd(order)) ||
-        (statusFilter === 'rejected' && order.status === 'rejected');
-
-      if (!matchesFilter) return false;
-
       if (fulfillmentFilter !== 'all') {
         const type = resolveOrderFulfillmentType(order, inventoryItems);
         if (type !== fulfillmentFilter) return false;
@@ -174,7 +155,6 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
   }, [
     productionVisibleOrders,
     searchQuery,
-    statusFilter,
     fulfillmentFilter,
     inventoryItems,
   ]);
@@ -310,34 +290,6 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                   className="w-full sm:w-64 h-11 sm:h-9 pr-9 sm:pr-8 pl-3 text-sm sm:text-xs bg-white border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:border-[#0f5864]"
                 />
               </div>
-
-              <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 rounded-xl sm:rounded-lg">
-                  {(
-                    [
-                      { id: 'all', label: 'همه' },
-                      { id: 'in_progress', label: 'آماده توزین' },
-                      { id: 'completed', label: 'ارسال به فاکتور' },
-                      { id: 'returned_to_sales', label: 'برگشت به فروش' },
-                      { id: 'returned', label: 'مرجوعی' },
-                      { id: 'rejected', label: 'رد شده' },
-                    ] as Array<{ id: ProdFilter; label: string }>
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setStatusFilter(f.id)}
-                      className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                        statusFilter === f.id
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
 
             {/* Fulfillment Type Quick Filter + Legend (Confirmed Sale vs Pre-Order) */}
@@ -408,7 +360,6 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
-                    setStatusFilter('all');
                     setFulfillmentFilter('all');
                   }}
                   className="min-h-[44px] px-5 py-2 text-xs font-semibold text-[#0f5864] bg-white border border-[#0f5864] rounded-xl hover:bg-[#0f5864] hover:text-white transition-colors"

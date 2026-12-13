@@ -501,7 +501,7 @@ export const OnlineBoardSidebar: React.FC<OnlineBoardSidebarProps> = ({
           </div>
 
           {/* Scrollable Product Groups Board */}
-          <div className="flex-1 overflow-y-auto divide-y divide-white/15">
+          <div className="flex-1 overflow-y-auto scrollbar-on-teal divide-y divide-white/15">
             {groupedBoardItems.length === 0 ? (
               <div className="px-4 py-12 text-center text-xs text-white/75">
                 هیچ محصولی مطابق فیلتر انتخاب‌شده یافت نشد.
@@ -948,7 +948,7 @@ export const OnlineBoardSidebar: React.FC<OnlineBoardSidebarProps> = ({
 
       {/* TAB 3: اعلانات انبار */}
       {activeTab === 'announcements' && (
-        <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-2.5">
+        <div className="flex-1 overflow-y-auto scrollbar-on-teal px-3 pb-4 space-y-2.5">
           {announcements.length === 0 ? (
             <div className="py-14 px-4 text-center text-xs text-white/75 space-y-2">
               <Bell className="w-6 h-6 mx-auto text-white/50" />
@@ -992,7 +992,7 @@ export const OnlineBoardSidebar: React.FC<OnlineBoardSidebarProps> = ({
 
       {/* TAB 4: رخدادها */}
       {activeTab === 'events' && (
-        <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-2">
+        <div className="flex-1 overflow-y-auto scrollbar-on-teal px-3 pb-4 space-y-2">
           {recentEvents.length === 0 ? (
             <div className="py-14 px-4 text-center text-xs text-white/75">
               هنوز رخدادی در انبار ثبت نشده است.

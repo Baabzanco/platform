@@ -56,7 +56,8 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
   onGenerateSampleData,
   onPrint,
 }) => {
-  const [horizonDaysCount, setHorizonDaysCount] = useState<3 | 7>(7);
+  const [is7DaysHorizon, setIs7DaysHorizon] = useState<boolean>(true);
+  const horizonDaysCount = is7DaysHorizon ? 7 : 1;
   const [viewMode, setViewMode] = useState<SupplyViewMode>('by_product');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
@@ -153,136 +154,8 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
     setExpandedProductKeys((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const firstDay = report.horizonDays[0];
-  const lastDay = report.horizonDays[report.horizonDays.length - 1];
-
   return (
     <div className="flex flex-col gap-3 sm:gap-4 w-full min-w-0 overflow-x-hidden">
-      {/* Page Header & Horizon Controls */}
-      <header className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5 shadow-2xs space-y-3.5 sm:space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[#0f5864]">
-              <PackagePlus className="w-5 h-5 shrink-0" />
-              <h1 className="text-base sm:text-lg font-bold text-slate-900">
-                مدیریت تأمین — کسری خالص موجودی
-              </h1>
-            </div>
-            <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed max-w-3xl">
-              نمایش صرفاً مقادیر منفی موجودی قابل فروش (خالص کسری پس از کسر موجودی فعلی انبار) برای سفارش‌ها و مراسم‌های ثبت‌شده از{' '}
-              <span className="font-bold text-slate-700">
-                {firstDay.weekdayName} {firstDay.dateLabel}
-              </span>{' '}
-              تا{' '}
-              <span className="font-bold text-slate-700">
-                {lastDay.weekdayName} {lastDay.dateLabel}
-              </span>{' '}
-              جهت برنامه‌ریزی دقیق خرید بار جدید.
-            </p>
-          </div>
-
-          <div className="no-print w-full lg:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-            {/* Horizon Toggle (3 Days vs 7 Days) */}
-            <div className="col-span-2 sm:col-span-1 grid grid-cols-2 sm:inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setHorizonDaysCount(7)}
-                className={`h-8 px-2.5 sm:px-3 rounded-md text-xs font-bold transition-colors whitespace-nowrap ${
-                  horizonDaysCount === 7
-                    ? 'bg-[#0f5864] text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                ۷ روز آینده
-              </button>
-              <button
-                type="button"
-                onClick={() => setHorizonDaysCount(3)}
-                className={`h-8 px-2.5 sm:px-3 rounded-md text-xs font-bold transition-colors whitespace-nowrap ${
-                  horizonDaysCount === 3
-                    ? 'bg-[#0f5864] text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                ۳ روز آینده
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={onNavigateToInventory}
-              className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:border-[#0f5864] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Boxes className="w-4 h-4 text-[#0f5864] shrink-0" />
-              <span className="truncate">موجودی اقلام</span>
-            </button>
-
-            {onGenerateSampleData && (
-              <button
-                type="button"
-                onClick={onGenerateSampleData}
-                className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:border-[#0f5864] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 text-[#0f5864] shrink-0" />
-                <span className="truncate">سفارش نمونه ۷ روزه</span>
-              </button>
-            )}
-
-            {onPrint && (
-              <button
-                type="button"
-                onClick={onPrint}
-                className="col-span-2 sm:col-span-1 h-10 px-3.5 rounded-lg bg-[#0f5864] text-white hover:bg-[#0b434d] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>پرینت لیست تأمین</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* 3 Focused KPI Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
-          <div className="p-3.5 rounded-xl bg-rose-50/75 border border-rose-200/80 flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold text-rose-800">
-                مجموع خالص کسری برای خرید
-              </div>
-              <div className="text-lg sm:text-xl font-bold text-rose-700 tabular-nums">
-                {formatKgValue(report.totalNetDeficitKg)} کیلوگرم
-              </div>
-            </div>
-            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold text-slate-500">
-                اقلام دارای کسری ({toPersianDigits(horizonDaysCount)} روز)
-              </div>
-              <div className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums">
-                {toPersianDigits(report.totalDeficitProducts)} قلم کالا
-              </div>
-            </div>
-            <PackagePlus className="w-5 h-5 text-[#0f5864] shrink-0" />
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold text-slate-500">
-                فوری‌ترین روز کسری
-              </div>
-              <div className="text-sm sm:text-base font-bold text-slate-900 tabular-nums">
-                {report.earliestDeficitDay
-                  ? `${report.earliestDeficitDay.weekdayName} ${report.earliestDeficitDay.dateLabel}`
-                  : 'بدون کسری'}
-              </div>
-            </div>
-            <CalendarDays className="w-5 h-5 text-slate-500 shrink-0" />
-          </div>
-        </div>
-      </header>
-
       {/* Filter & View Switcher Toolbar */}
       <section className="no-print bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 flex-1 min-w-0">
@@ -349,30 +222,26 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
           </div>
         </div>
 
-        {/* View Mode Switcher */}
-        <div className="grid grid-cols-2 md:inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200 w-full lg:w-auto shrink-0">
+        {/* Horizon Toggle & View Mode Switcher */}
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
           <button
             type="button"
-            onClick={() => setViewMode('by_product')}
-            className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
-              viewMode === 'by_product'
+            onClick={() => setIs7DaysHorizon(!is7DaysHorizon)}
+            className={`h-8 sm:h-7 px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+              is7DaysHorizon
                 ? 'bg-[#0f5864] text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
             }`}
           >
-            تفکیک بر اساس محصول
+            <CalendarDays className="w-4 h-4 shrink-0" />
+            <span>۷ روز آینده</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('by_day')}
-            className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
-              viewMode === 'by_day'
-                ? 'bg-[#0f5864] text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            تفکیک روزبه‌روز ({toPersianDigits(horizonDaysCount)} روز)
-          </button>
+
+          <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
+            <span className="h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold bg-[#0f5864] text-white shadow-2xs inline-flex items-center">
+              تفکیک بر اساس محصول
+            </span>
+          </div>
         </div>
       </section>
 
@@ -471,20 +340,7 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
                         </div>
                       </div>
 
-                      {/* Daily Incremental Chips */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {item.dailyDeficits.map((d) => (
-                          <span
-                            key={d.dateKey}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold tabular-nums"
-                          >
-                            <span>{d.dateLabel}:</span>
-                            <span dir="ltr" className="font-bold">
-                              -{formatKgValue(d.incrementalDeficitKg)}
-                            </span>
-                          </span>
-                        ))}
-                      </div>
+
 
                       <button
                         type="button"
@@ -580,9 +436,7 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
                       <th className="py-3 px-3 text-center whitespace-nowrap">
                         اولین روز کسری
                       </th>
-                      <th className="py-3 px-3 whitespace-nowrap">
-                        تفکیک خالص کسری روزها
-                      </th>
+
                       <th className="py-3 px-4 text-left whitespace-nowrap">
                         خالص کسری (نیاز خرید)
                       </th>
@@ -635,21 +489,7 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
                               </div>
                             </td>
 
-                            <td className="py-3.5 px-3">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {item.dailyDeficits.map((d) => (
-                                  <span
-                                    key={d.dateKey}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold tabular-nums"
-                                  >
-                                    <span>{d.dateLabel}:</span>
-                                    <span dir="ltr" className="font-bold">
-                                      -{formatKgValue(d.incrementalDeficitKg)}
-                                    </span>
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
+
 
                             <td className="py-3.5 px-4 text-left whitespace-nowrap">
                               <div className="inline-flex flex-col items-end">
@@ -758,7 +598,7 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
                   </tbody>
                   <tfoot>
                     <tr className="bg-slate-50 border-t-2 border-slate-200 text-xs font-bold">
-                      <td colSpan={5} className="py-3.5 px-4 text-slate-700">
+                      <td colSpan={4} className="py-3.5 px-4 text-slate-700">
                         جمع کل خالص کسری اقلام نمایش‌داده‌شده ({toPersianDigits(filteredDeficits.length)} قلم کالا)
                       </td>
                       <td

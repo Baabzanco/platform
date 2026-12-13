@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   Clock,
   ExternalLink,
@@ -85,6 +86,21 @@ export const ManagementPage: React.FC<ManagementPageProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<ManagementFilter>('all');
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const toggleOrderAccordion = (orderId: string) => {
+    setExpandedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) {
+        next.delete(orderId);
+      } else {
+        next.add(orderId);
+      }
+      return next;
+    });
+  };
 
   const customerById = useMemo(
     () => new Map(customers.map((c) => [c.id, c])),
@@ -323,6 +339,8 @@ export const ManagementPage: React.FC<ManagementPageProps> = ({
 
             const showOtherDivider =
               pendingSectionCount > 0 && index === pendingSectionCount;
+            const isExpanded = expandedOrderIds.has(order.id);
+            const accordionBodyId = `management-order-accordion-${order.id}`;
 
             const cardBorder = isPending
               ? isRedOrBlack
@@ -330,7 +348,9 @@ export const ManagementPage: React.FC<ManagementPageProps> = ({
                 : 'border-2 border-amber-500 bg-white shadow-md ring-2 ring-amber-500/15'
               : isReturnedToSales
                 ? 'border border-amber-300 bg-white'
-                : 'border border-slate-200 bg-white hover:border-[#0f5864]/50';
+                : isExpanded
+                  ? 'border border-[#0f5864]/70 bg-white shadow-sm'
+                  : 'border border-slate-200 bg-white hover:border-[#0f5864]/50';
 
             return (
               <React.Fragment key={order.id}>
@@ -394,101 +414,147 @@ export const ManagementPage: React.FC<ManagementPageProps> = ({
                     </div>
                   )}
 
-                  {/* Order Summary Header */}
-                  <div className="p-4 sm:px-5 sm:py-4 space-y-3.5">
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="tabular-nums text-base font-bold text-[#0056b3]">
-                            کد {order.code}
-                          </span>
-                          <CreditStandingTag
-                            standing={standing}
-                            standingLabel={order.customerStandingLabel}
-                            size="sm"
-                          />
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
-                            <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            بازه {order.deliverySlot}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenCustomerProfile(order);
-                            }}
-                            title="مشاهده پروفایل طرف حساب"
-                            className="group inline-flex items-center gap-1.5 max-w-full text-sm sm:text-[15px] font-bold text-[#0f5864] hover:text-[#083942] underline decoration-[#0f5864]/40 hover:decoration-[#083942] underline-offset-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] rounded"
-                          >
-                            <span className="truncate">{order.customerName}</span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity" />
-                          </button>
-                        </div>
-
-                        {(order.customerStandingLabel || linkedCustomer) && (
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                            {order.customerStandingLabel && (
-                              <span className="font-semibold text-slate-700">
-                                شرح اعتبار: {order.customerStandingLabel}
-                              </span>
-                            )}
-                            {linkedCustomer &&
-                              linkedCustomer.credit.creditLimitRial > 0 && (
-                                <span className="tabular-nums">
-                                  سقف اعتبار:{' '}
-                                  <strong className="text-slate-900">
-                                    {formatRial(
-                                      linkedCustomer.credit.creditLimitRial
-                                    )}
-                                  </strong>{' '}
-                                  · مصرف‌شده:{' '}
-                                  <strong
-                                    className={
-                                      isRedOrBlack
-                                        ? 'text-red-700'
-                                        : 'text-amber-800'
-                                    }
-                                  >
-                                    {formatRial(
-                                      linkedCustomer.credit.usedCreditRial
-                                    )}
-                                  </strong>
-                                </span>
-                              )}
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            {order.district} — {order.address}
-                          </span>
-                          <a
-                            href={`tel:${order.customerPhone.replace(/[^0-9+]/g, '')}`}
-                            onClick={() => onCallCustomer(order)}
-                            className="inline-flex items-center gap-1 text-blue-700 hover:underline font-semibold"
-                          >
-                            <Phone className="w-3.5 h-3.5 shrink-0" />
-                            <span dir="ltr" className="tabular-nums">
-                              {order.customerPhone}
-                            </span>
-                          </a>
-                        </div>
+                  {/* Order Summary Header (Accordion Trigger) */}
+                  <div
+                    onClick={() => toggleOrderAccordion(order.id)}
+                    className={`p-4 sm:px-5 sm:py-3.5 cursor-pointer select-none transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                      isExpanded
+                        ? 'bg-slate-50/70 border-b border-slate-200'
+                        : 'bg-white hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="tabular-nums text-base font-bold text-[#0056b3]">
+                          کد {order.code}
+                        </span>
+                        <CreditStandingTag
+                          standing={standing}
+                          standingLabel={order.customerStandingLabel}
+                          size="sm"
+                        />
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                          بازه {order.deliverySlot}
+                        </span>
                       </div>
 
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenCustomerProfile(order);
+                          }}
+                          title="مشاهده پروفایل طرف حساب"
+                          className="group inline-flex items-center gap-1.5 max-w-full text-sm sm:text-[15px] font-bold text-[#0f5864] hover:text-[#083942] underline decoration-[#0f5864]/40 hover:decoration-[#083942] underline-offset-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] rounded"
+                        >
+                          <span className="truncate">{order.customerName}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between lg:justify-end gap-2.5 shrink-0">
                       {/* Order Financial Total Box */}
-                      <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0">
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0">
                         <span className="text-[11px] font-semibold text-slate-500">
-                          جمع کل فاکتور ({toPersianDigits(order.items.length)}{' '}
-                          قلم · {formatWeight(Number(totalRequestedWeight.toFixed(2)))})
+                          جمع کل ({toPersianDigits(order.items.length)} قلم ·{' '}
+                          {formatWeight(Number(totalRequestedWeight.toFixed(2)))})
                         </span>
-                        <span className="tabular-nums text-base sm:text-lg font-bold text-[#0f5864]">
+                        <span className="tabular-nums text-sm sm:text-base font-bold text-[#0f5864]">
                           {formatRial(orderTotal)}
                         </span>
                       </div>
+
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={accordionBodyId}
+                        aria-label={
+                          isExpanded
+                            ? `بستن جزئیات سفارش ${order.code}`
+                            : `مشاهده جزئیات سفارش ${order.code}`
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleOrderAccordion(order.id);
+                        }}
+                        className={`no-print min-h-[40px] min-w-[40px] inline-flex items-center justify-center px-2.5 py-2 rounded-xl text-xs font-bold border transition-colors shrink-0 ${
+                          isExpanded
+                            ? 'bg-[#0f5864] text-white border-[#0f5864]'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-[#0f5864]/50 hover:text-[#0f5864]'
+                        }`}
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Collapsible Accordion Body */}
+                  <div
+                    id={accordionBodyId}
+                    className={
+                      isExpanded
+                        ? 'p-4 sm:px-5 sm:py-4 space-y-3.5'
+                        : 'hidden print:block p-4 sm:px-5 sm:py-4 space-y-3.5'
+                    }
+                  >
+                    {(order.customerStandingLabel || linkedCustomer) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                        {order.customerStandingLabel && (
+                          <span className="font-semibold text-slate-700">
+                            شرح اعتبار: {order.customerStandingLabel}
+                          </span>
+                        )}
+                        {linkedCustomer &&
+                          linkedCustomer.credit.creditLimitRial > 0 && (
+                            <span className="tabular-nums">
+                              سقف اعتبار:{' '}
+                              <strong className="text-slate-900">
+                                {formatRial(
+                                  linkedCustomer.credit.creditLimitRial
+                                )}
+                              </strong>{' '}
+                              · مصرف‌شده:{' '}
+                              <strong
+                                className={
+                                  isRedOrBlack
+                                    ? 'text-red-700'
+                                    : 'text-amber-800'
+                                }
+                              >
+                                {formatRial(
+                                  linkedCustomer.credit.usedCreditRial
+                                )}
+                              </strong>
+                            </span>
+                          )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        {order.district} — {order.address}
+                      </span>
+                      <a
+                        href={`tel:${order.customerPhone.replace(/[^0-9+]/g, '')}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCallCustomer(order);
+                        }}
+                        className="inline-flex items-center gap-1 text-blue-700 hover:underline font-semibold"
+                      >
+                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                        <span dir="ltr" className="tabular-nums">
+                          {order.customerPhone}
+                        </span>
+                      </a>
                     </div>
 
                     {/* Sales Notes */}

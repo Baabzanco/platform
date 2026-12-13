@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ChevronDown,
   ChevronLeft,
   Clock,
   Edit3,
@@ -124,6 +125,21 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<SalesFilter>('all');
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const toggleOrderAccordion = (orderId: string) => {
+    setExpandedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) {
+        next.delete(orderId);
+      } else {
+        next.add(orderId);
+      }
+      return next;
+    });
+  };
 
   const returnedToSalesCount = useMemo(
     () => orders.filter((o) => o.status === 'returned_to_sales').length,
@@ -328,12 +344,16 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
             const showOtherDivider =
               priorityCount > 0 && index === priorityCount;
+            const isExpanded = expandedOrderIds.has(order.id);
+            const accordionBodyId = `sales-order-accordion-${order.id}`;
 
             const cardBorder = isReturnedToSales
               ? 'border-2 border-amber-500 bg-white shadow-md ring-2 ring-amber-500/20'
               : isRejected || isReturned
                 ? 'border border-red-300 bg-white'
-                : 'border border-slate-200 bg-white hover:border-[#0f5864]/60';
+                : isExpanded
+                  ? 'border border-[#0f5864]/70 bg-white shadow-sm'
+                  : 'border border-slate-200 bg-white hover:border-[#0f5864]/60';
 
             return (
               <React.Fragment key={order.id}>
@@ -375,8 +395,15 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                     </div>
                   )}
 
-                  {/* Top Summary Header Row */}
-                  <div className="px-4 sm:px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  {/* Top Summary Header Row (Accordion Trigger) */}
+                  <div
+                    onClick={() => toggleOrderAccordion(order.id)}
+                    className={`px-4 sm:px-5 py-3.5 cursor-pointer select-none transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                      isExpanded
+                        ? 'bg-slate-50/90 border-b border-slate-200'
+                        : 'bg-slate-50/60 hover:bg-slate-100/75'
+                    }`}
+                  >
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-5 gap-y-2.5 flex-1 text-[13px]">
                       <div>
                         <span className="block text-[11px] text-slate-500 mb-0.5">
@@ -453,10 +480,13 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="no-print flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-200/80">
+                    <div className="no-print flex flex-wrap items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-200/80">
                       <a
                         href={`tel:${order.customerPhone.replace(/[^0-9+]/g, '')}`}
-                        onClick={() => onCallCustomer(order)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCallCustomer(order);
+                        }}
                         className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white transition-colors whitespace-nowrap"
                       >
                         <Phone className="w-3.5 h-3.5" />
@@ -467,15 +497,52 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => onSelectOrder(order.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectOrder(order.id);
+                        }}
                         className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-[#0f5864] border border-[#0f5864]/40 hover:bg-[#0f5864] hover:text-white transition-colors whitespace-nowrap"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>پرونده کامل</span>
                       </button>
+
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={accordionBodyId}
+                        aria-label={
+                          isExpanded
+                            ? `بستن جزئیات سفارش ${order.code}`
+                            : `مشاهده جزئیات سفارش ${order.code}`
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleOrderAccordion(order.id);
+                        }}
+                        className={`min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap mr-auto lg:mr-0 ${
+                          isExpanded
+                            ? 'bg-[#0f5864] text-white border-[#0f5864]'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-[#0f5864]/50 hover:text-[#0f5864]'
+                        }`}
+                      >
+                        <span className="tabular-nums text-[11px]">
+                          {toPersianDigits(order.items.length)} قلم
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
                     </div>
                   </div>
 
+                  {/* Collapsible Accordion Body (Visible when expanded, or when printing) */}
+                  <div
+                    id={accordionBodyId}
+                    className={isExpanded ? 'block' : 'hidden print:block'}
+                  >
                   {/* Full Details Metadata Row: Address, District, Driver, Notes */}
                   <div className="px-4 sm:px-5 py-3 border-b border-slate-100 space-y-2 text-xs text-slate-700">
                     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1.5">
@@ -682,6 +749,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                         {formatRial(orderTotal)}
                       </span>
                     </div>
+                  </div>
                   </div>
                 </article>
               </React.Fragment>

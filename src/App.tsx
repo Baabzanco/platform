@@ -706,8 +706,7 @@ export default function App() {
           {activePage !== 'access' &&
             activePage !== 'customers' &&
             activePage !== 'product_photos' &&
-            activePage !== 'inventory' &&
-            activePage !== 'supply_management' && (
+            activePage !== 'inventory' && (
             <DailyCalendarBar
               days={weekDays}
               selectedDateKey={selectedDateKey}
@@ -798,7 +797,7 @@ export default function App() {
             <SupplyManagementPage
               orders={orders}
               inventoryItems={inventoryItems}
-              startDateKey={DEFAULT_SELECTED_DATE_KEY}
+              startDateKey={selectedDateKey}
               onOpenOrder={(orderId, deliveryDate) => {
                 setSelectedDateKey(deliveryDate);
                 setActivePage('sales');

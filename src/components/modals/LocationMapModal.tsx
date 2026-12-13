@@ -109,6 +109,7 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
   const mapInstanceRef = useRef<L.Map | null>(null);
   const customerMarkerRef = useRef<L.Marker | null>(null);
   const driverMarkerRef = useRef<L.Marker | null>(null);
+  const driverAccuracyCircleRef = useRef<L.Circle | null>(null);
   const routeLineRef = useRef<L.Polyline | null>(null);
 
   const [selectedCoords, setSelectedCoords] = useState<{
@@ -119,9 +120,13 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
   const [driverCoords, setDriverCoords] = useState<{
     lat: number;
     lng: number;
+    accuracy?: number;
   } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState<string>('');
+  const [gpsStatus, setGpsStatus] = useState<{
+    type: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
 
   // Initialize coordinates and note whenever modal opens for an order
   useEffect(() => {
@@ -129,7 +134,7 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
     const initial = getInitialCenterForOrder(order);
     setSelectedCoords(initial);
     setLocationNote(order.customerLocation?.note ?? '');
-    setGpsStatus('');
+    setGpsStatus(null);
     setGpsLoading(false);
   }, [open, order?.id, mode]);
 
@@ -196,11 +201,12 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
       mapInstanceRef.current = null;
       customerMarkerRef.current = null;
       driverMarkerRef.current = null;
+      driverAccuracyCircleRef.current = null;
       routeLineRef.current = null;
     };
   }, [open, order?.id, mode]);
 
-  // Update driver live GPS marker & route preview line in navigate mode
+  // Update driver live GPS marker, accuracy circle & route preview line
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !open || !order) return;
@@ -209,15 +215,38 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
       driverMarkerRef.current.remove();
       driverMarkerRef.current = null;
     }
+    if (driverAccuracyCircleRef.current) {
+      driverAccuracyCircleRef.current.remove();
+      driverAccuracyCircleRef.current = null;
+    }
     if (routeLineRef.current) {
       routeLineRef.current.remove();
       routeLineRef.current = null;
     }
 
     if (driverCoords) {
+      if (driverCoords.accuracy && driverCoords.accuracy > 0) {
+        driverAccuracyCircleRef.current = L.circle(
+          [driverCoords.lat, driverCoords.lng],
+          {
+            radius: Math.min(driverCoords.accuracy, 500),
+            color: '#2563eb',
+            weight: 1,
+            opacity: 0.4,
+            fillColor: '#3b82f6',
+            fillOpacity: 0.12,
+          }
+        ).addTo(map);
+      }
+
       const dMarker = L.marker([driverCoords.lat, driverCoords.lng], {
         icon: createDriverGpsIcon(),
-      }).addTo(map);
+      })
+        .bindTooltip('موقعیت فعلی دستگاه شما', {
+          direction: 'top',
+          offset: [0, -12],
+        })
+        .addTo(map);
       driverMarkerRef.current = dMarker;
 
       if (mode === 'navigate' && order.customerLocation) {
@@ -262,38 +291,82 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
 
   if (!open || !order) return null;
 
-  const handleDetectCurrentGps = () => {
+  const handleDetectCurrentGps = async () => {
     if (!navigator.geolocation) {
-      setGpsStatus('مرورگر شما از موقعیت‌یاب GPS پشتیبانی نمی‌کند. موقعیت را روی نقشه انتخاب کنید.');
+      setGpsStatus({
+        type: 'error',
+        text: 'مرورگر یا دستگاه شما از موقعیت‌یاب مکانی پشتیبانی نمی‌کند. موقعیت را روی نقشه انتخاب کنید.',
+      });
       return;
     }
 
     setGpsLoading(true);
-    setGpsStatus('');
+    setGpsStatus({
+      type: 'info',
+      text: 'در حال درخواست اجازه دسترسی از دستگاه و دریافت موقعیت فعلی شما...',
+    });
+
+    const applyDetectedPosition = (position: GeolocationPosition) => {
+      const lat = Number(position.coords.latitude.toFixed(6));
+      const lng = Number(position.coords.longitude.toFixed(6));
+      const accuracy = Math.round(position.coords.accuracy);
+      setDriverCoords({ lat, lng, accuracy });
+      setGpsLoading(false);
+
+      if (mode === 'pick') {
+        setSelectedCoords({ lat, lng });
+        customerMarkerRef.current?.setLatLng([lat, lng]);
+        mapInstanceRef.current?.setView([lat, lng], 16, { animate: true });
+        setGpsStatus({
+          type: 'success',
+          text: `موقعیت فعلی دستگاه شما روی نقشه مشخص شد (دقت تقریبی ${toPersianDigits(accuracy)} متر). در صورت نیاز پین را جابه‌جا کنید.`,
+        });
+      } else {
+        if (!order.customerLocation) {
+          mapInstanceRef.current?.setView([lat, lng], 16, { animate: true });
+        }
+        setGpsStatus({
+          type: 'success',
+          text: 'موقعیت فعلی دستگاه شما روی نقشه نمایش داده شد و فاصله تا مشتری محاسبه گردید.',
+        });
+      }
+    };
+
+    const handleGpsFailure = (error: GeolocationPositionError) => {
+      setGpsLoading(false);
+      if (error.code === error.PERMISSION_DENIED) {
+        setGpsStatus({
+          type: 'error',
+          text: 'اجازه دسترسی به موقعیت مکانی داده نشد. لطفاً در پیام مرورگر یا تنظیمات دسترسی لوکیشن دستگاه (Location) اجازه دسترسی را فعال کرده و دوباره تلاش کنید.',
+        });
+      } else if (error.code === error.TIMEOUT) {
+        setGpsStatus({
+          type: 'error',
+          text: 'زمان دریافت موقعیت از دستگاه به پایان رسید. از روشن بودن GPS یا اینترنت مطمئن شوید و دوباره تلاش کنید.',
+        });
+      } else {
+        setGpsStatus({
+          type: 'error',
+          text: 'دریافت موقعیت فعلی دستگاه ممکن نشد. می‌توانید موقعیت دقیق را مستقیماً روی نقشه لمس کنید.',
+        });
+      }
+    };
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = Number(position.coords.latitude.toFixed(6));
-        const lng = Number(position.coords.longitude.toFixed(6));
-        setDriverCoords({ lat, lng });
-        setGpsLoading(false);
-
-        if (mode === 'pick') {
-          setSelectedCoords({ lat, lng });
-          customerMarkerRef.current?.setLatLng([lat, lng]);
-          mapInstanceRef.current?.setView([lat, lng], 16, { animate: true });
-          setGpsStatus('موقعیت فعلی شما روی نقشه ثبت شد. در صورت نیاز پین را جابه‌جا کنید.');
-        } else {
-          setGpsStatus('موقعیت فعلی شما دریافت شد و فاصله تا مشتری محاسبه گردید.');
+      applyDetectedPosition,
+      (firstError) => {
+        if (firstError.code === firstError.PERMISSION_DENIED) {
+          handleGpsFailure(firstError);
+          return;
         }
-      },
-      () => {
-        setGpsLoading(false);
-        setGpsStatus(
-          'دسترسی به GPS ممکن نیست. می‌توانید موقعیت دقیق را مستقیماً روی نقشه لمس کنید.'
+        // Fallback to network/coarse location when high-accuracy GPS times out or is unavailable
+        navigator.geolocation.getCurrentPosition(
+          applyDetectedPosition,
+          handleGpsFailure,
+          { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
         );
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
     );
   };
 
@@ -426,6 +499,21 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
 
             <div className="relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100 h-[270px] sm:h-[320px] z-0">
               <div ref={mapContainerRef} className="w-full h-full z-0" />
+              <button
+                type="button"
+                disabled={gpsLoading}
+                onClick={handleDetectCurrentGps}
+                title="پیدا کردن موقعیت فعلی من با اجازه دستگاه"
+                aria-label="پیدا کردن موقعیت فعلی من"
+                className="absolute bottom-3 left-3 z-[500] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/95 hover:bg-[#0f5864] text-[#0f5864] hover:text-white border border-slate-300 shadow-lg text-xs font-bold transition-colors disabled:opacity-60 backdrop-blur-sm"
+              >
+                {gpsLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Crosshair className="w-4 h-4 shrink-0" />
+                )}
+                <span>موقعیت فعلی من</span>
+              </button>
             </div>
 
             {/* Coordinates & GPS Feedback */}
@@ -449,8 +537,16 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
             </div>
 
             {gpsStatus && (
-              <p className="text-xs text-[#0f5864] bg-[#0f5864]/8 border border-[#0f5864]/20 rounded-xl px-3 py-2 leading-relaxed">
-                {gpsStatus}
+              <p
+                className={`text-xs rounded-xl px-3 py-2 leading-relaxed border ${
+                  gpsStatus.type === 'error'
+                    ? 'text-red-700 bg-red-50 border-red-200'
+                    : gpsStatus.type === 'success'
+                      ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                      : 'text-[#0f5864] bg-[#0f5864]/8 border-[#0f5864]/20'
+                }`}
+              >
+                {gpsStatus.text}
               </p>
             )}
 

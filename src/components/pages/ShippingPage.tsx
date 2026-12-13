@@ -37,13 +37,7 @@ interface ShippingPageProps {
   onSelectOrder: (orderId: string) => void;
 }
 
-type ShippingFilter =
-  | 'all'
-  | 'locked'
-  | 'ready'
-  | 'delivered'
-  | 'returned'
-  | 'rejected';
+
 
 function isLocked(order: Order): boolean {
   return (
@@ -151,7 +145,6 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
   onSelectOrder,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filter, setFilter] = useState<ShippingFilter>('all');
   const [fulfillmentFilter, setFulfillmentFilter] = useState<
     'all' | OrderFulfillmentType
   >('all');
@@ -170,16 +163,6 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
   const sortedAndFilteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = orders.filter((order) => {
-      const matchesFilter =
-        filter === 'all' ||
-        (filter === 'locked' && isLocked(order)) ||
-        (filter === 'ready' && order.status === 'pending_shipping') ||
-        (filter === 'delivered' && order.status === 'delivered') ||
-        (filter === 'returned' && order.status === 'returned') ||
-        (filter === 'rejected' && order.status === 'rejected');
-
-      if (!matchesFilter) return false;
-
       if (fulfillmentFilter !== 'all') {
         const type = resolveOrderFulfillmentType(order, inventoryItems);
         if (type !== fulfillmentFilter) return false;
@@ -208,7 +191,7 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
       }
       return 0;
     });
-  }, [orders, searchQuery, filter, fulfillmentFilter, inventoryItems]);
+  }, [orders, searchQuery, fulfillmentFilter, inventoryItems]);
 
   const priorityCount = useMemo(
     () => sortedAndFilteredOrders.filter(isShippingPriority).length,
@@ -251,34 +234,6 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
               placeholder="جستجو کد سفارش، آدرس یا راننده..."
               className="w-full sm:w-64 h-11 sm:h-9 pr-9 sm:pr-8 pl-3 text-sm sm:text-xs bg-white border border-slate-200 rounded-xl sm:rounded-lg focus:outline-none focus:border-[#0f5864]"
             />
-          </div>
-
-          <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-200/75 rounded-xl sm:rounded-lg">
-              {(
-                [
-                  { id: 'all', label: 'همه' },
-                  { id: 'ready', label: 'آماده ارسال' },
-                  { id: 'locked', label: 'در انتظار فاکتور' },
-                  { id: 'delivered', label: 'تحویل شده' },
-                  { id: 'returned', label: 'مرجوعی' },
-                  { id: 'rejected', label: 'رد شده' },
-                ] as Array<{ id: ShippingFilter; label: string }>
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFilter(f.id)}
-                  className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    filter === f.id
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
 
@@ -347,7 +302,6 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
-                  setFilter('all');
                   setFulfillmentFilter('all');
                 }}
                 className="min-h-[44px] px-5 py-2 text-xs font-semibold text-[#0f5864] bg-white border border-[#0f5864] rounded-xl hover:bg-[#0f5864] hover:text-white transition-colors"

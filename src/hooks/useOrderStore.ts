@@ -1272,7 +1272,7 @@ export function useOrderStore() {
     []
   );
 
-  // 14. Driver: complete delivery once location and both photos are recorded and send to Invoice Issuance
+  // 14. Driver: complete delivery once location and invoice photo are recorded (receipt photo is optional) and send to Invoice Issuance
   const completeDriverDelivery = useCallback(
     (orderId: string) => {
       const target = orders.find((o) => o.id === orderId);
@@ -1281,8 +1281,6 @@ export function useOrderStore() {
       const missing: string[] = [];
       if (!target.customerLocation) missing.push('ثبت لوکیشن مشتری');
       if (!target.driverDelivery?.invoicePhoto) missing.push('عکس فاکتور');
-      if (!target.driverDelivery?.paymentReceiptPhoto)
-        missing.push('عکس رسید پرداخت');
 
       if (missing.length > 0) {
         pushToast(
@@ -1295,6 +1293,10 @@ export function useOrderStore() {
       }
 
       const wasRejected = Boolean(target.driverDelivery?.financeRejected);
+      const hasReceiptPhoto = Boolean(target.driverDelivery?.paymentReceiptPhoto);
+      const docsLabel = hasReceiptPhoto
+        ? 'عکس فاکتور و رسید پرداخت'
+        : 'عکس فاکتور';
       const now = Date.now();
       const stamp = formatTimeStamp();
 
@@ -1306,7 +1308,7 @@ export function useOrderStore() {
             lastActionAt: now,
             driverDelivery: {
               invoicePhoto: order.driverDelivery!.invoicePhoto,
-              paymentReceiptPhoto: order.driverDelivery!.paymentReceiptPhoto,
+              paymentReceiptPhoto: order.driverDelivery?.paymentReceiptPhoto,
               completedAt: stamp,
               sentToFinance: true,
               financeVerified: false,
@@ -1325,7 +1327,7 @@ export function useOrderStore() {
       if (isAwaitingShippingReturn) {
         pushToast(
           `مدارک بخش تحویل‌داده‌شده ثبت شد — سفارش ${target.code}`,
-          `عکس فاکتور و رسید پرداخت بخش تحویل‌داده‌شده سفارش ${target.code} ذخیره شد و پس از تحویل گرفتن و تایید بار مرجوعی توسط واحد ارسال، برای بخش صدور فاکتور ارسال خواهد شد.`,
+          `${docsLabel} بخش تحویل‌داده‌شده سفارش ${target.code} ذخیره شد و پس از تحویل گرفتن و تایید بار مرجوعی توسط واحد ارسال، برای بخش صدور فاکتور ارسال خواهد شد.`,
           'در انتظار تایید واحد ارسال',
           'success'
         );
@@ -1340,8 +1342,8 @@ export function useOrderStore() {
       const message = wasRejected
         ? `عکس جدید مدارک سفارش ${target.code} (${target.district}) توسط راننده مجدداً ثبت و جهت بررسی به بخش صدور فاکتور ارسال شد.`
         : isPartialReturn
-          ? `عکس فاکتور و رسید پرداخت بخش تحویل‌داده‌شده سفارش ${target.code} (باقی‌مانده پس از مرجوعی جزئی) توسط راننده ثبت و جهت تایید به بخش صدور فاکتور ارسال شد.`
-          : `عکس فاکتور و رسید پرداخت سفارش ${target.code} (${target.district}) توسط راننده ثبت و جهت بررسی به بخش صدور فاکتور ارسال شد.`;
+          ? `${docsLabel} بخش تحویل‌داده‌شده سفارش ${target.code} (باقی‌مانده پس از مرجوعی جزئی) توسط راننده ثبت و جهت تایید به بخش صدور فاکتور ارسال شد.`
+          : `${docsLabel} سفارش ${target.code} (${target.district}) توسط راننده ثبت و جهت بررسی به بخش صدور فاکتور ارسال شد.`;
       pushToast(title, message, 'ارسال به بخش صدور فاکتور', 'success');
       queueDeptNotification('finance', title, message, 'success');
     },

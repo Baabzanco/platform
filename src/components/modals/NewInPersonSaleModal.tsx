@@ -39,7 +39,7 @@ import {
 interface NewInPersonSaleModalProps {
   open: boolean;
   defaultDateKey: string;
-  weekDays: CalendarDayInfo[];
+  weekDays?: CalendarDayInfo[];
   inventoryItems?: InventoryItem[];
   onClose: () => void;
   onCreateSale: (input: CreateInPersonSaleInput) => void;
@@ -366,7 +366,6 @@ const SearchableProductInput: React.FC<SearchableProductInputProps> = ({
 export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   open,
   defaultDateKey,
-  weekDays,
   inventoryItems = [],
   onClose,
   onCreateSale,
@@ -377,8 +376,6 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
-  const [deliveryDate, setDeliveryDate] = useState(defaultDateKey);
-  const [notes, setNotes] = useState('');
   const [items, setItems] = useState<DraftSaleItem[]>([]);
   const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
 
@@ -448,8 +445,6 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     setCustomerName('');
     setCustomerPhone('');
     setPaymentMethod('');
-    setDeliveryDate(defaultDateKey);
-    setNotes('');
     setItems([]);
     setCatalogPickerOpen(false);
     setInvoicePhoto(null);
@@ -492,13 +487,10 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     return { totalWeight, totalRial, validCount };
   }, [items]);
 
-  const missingRequirements = useMemo(() => {
-    const missing: string[] = [];
-    if (!customerName.trim()) missing.push('نام مشتری');
-    if (!paymentMethod.trim()) missing.push('نحوه خرید');
-    if (parsedSummary.validCount === 0) missing.push('حداقل یک قلم کالا با وزن و قیمت معتبر');
-    return missing;
-  }, [customerName, paymentMethod, parsedSummary.validCount]);
+  const readyToSubmit =
+    Boolean(customerName.trim()) &&
+    Boolean(paymentMethod.trim()) &&
+    parsedSummary.validCount > 0;
 
   if (!open) return null;
 
@@ -667,16 +659,13 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || undefined,
       paymentMethod: paymentMethod.trim(),
-      deliveryDate,
-      notes: notes.trim() || undefined,
+      deliveryDate: defaultDateKey,
       invoicePhoto: invoicePhoto ?? undefined,
       paymentReceiptPhoto: paymentReceiptPhoto ?? undefined,
       items: validItems,
     });
     onClose();
   };
-
-  const readyToSubmit = missingRequirements.length === 0;
 
   return (
     <>
@@ -825,44 +814,6 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="inperson-sale-date"
-                    className="block text-xs font-bold text-slate-700 mb-1.5"
-                  >
-                    تاریخ ثبت فروش
-                  </label>
-                  <select
-                    id="inperson-sale-date"
-                    value={deliveryDate}
-                    onChange={(e) => setDeliveryDate(e.target.value)}
-                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs bg-white border border-slate-300 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f5864]/20 focus:border-[#0f5864]"
-                  >
-                    {weekDays.map((day) => (
-                      <option key={day.dateKey} value={day.dateKey}>
-                        {day.weekdayName} — {day.dateLabel}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="inperson-sale-notes"
-                    className="block text-xs font-bold text-slate-700 mb-1.5"
-                  >
-                    توضیحات{' '}
-                    <span className="font-normal text-slate-400">(اختیاری)</span>
-                  </label>
-                  <input
-                    id="inperson-sale-notes"
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="توضیح تکمیلی برای واحد صدور فاکتور..."
-                    className="w-full h-11 sm:h-10 px-3.5 text-sm sm:text-xs bg-white border border-slate-300 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f5864]/20 focus:border-[#0f5864]"
-                  />
-                </div>
               </div>
             </section>
 
@@ -1336,14 +1287,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
           </form>
 
           {/* Sticky Footer */}
-          <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5 pb-modal-safe shrink-0">
-            {!readyToSubmit && (
-              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
-                <strong>موارد باقی‌مانده برای ثبت نهایی:</strong>{' '}
-                {missingRequirements.join(' · ')}
-              </div>
-            )}
-
+          <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 pb-modal-safe shrink-0">
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
               <button
                 type="button"
