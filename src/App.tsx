@@ -842,9 +842,6 @@ export default function App() {
                 setLocationModal({ orderId: order.id, mode })
               }
               onCallCustomer={handleCallCustomer}
-              onOpenReturnToSales={(order) =>
-                setReturnToSalesTarget({ order, source: 'driver' })
-              }
               onOpenDriverReturn={(order) => setDriverReturnOrder(order)}
             />
           )}
@@ -1122,9 +1119,6 @@ export default function App() {
           onUploadDocument={uploadDriverDocument}
           onRemoveDocument={removeDriverDocument}
           onCompleteDelivery={completeDriverDelivery}
-          onOpenReturnToSales={(order) =>
-            setReturnToSalesTarget({ order, source: 'driver' })
-          }
           onOpenDriverReturn={(order) => setDriverReturnOrder(order)}
         />
       )}

@@ -12,7 +12,6 @@ import {
   Printer,
   RotateCcw,
   Search,
-  Undo2,
 } from 'lucide-react';
 import { DRIVERS } from '../../data/initialOrders';
 import { Order } from '../../types/order';
@@ -33,7 +32,6 @@ interface DriverPageProps {
   onSelectOrder: (orderId: string) => void;
   onOpenLocationModal: (order: Order, mode: LocationModalMode) => void;
   onCallCustomer: (order: Order) => void;
-  onOpenReturnToSales: (order: Order) => void;
   onOpenDriverReturn: (order: Order) => void;
 }
 
@@ -91,7 +89,6 @@ export const DriverPage: React.FC<DriverPageProps> = ({
   onSelectOrder,
   onOpenLocationModal,
   onCallCustomer,
-  onOpenReturnToSales,
   onOpenDriverReturn,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -648,27 +645,15 @@ export const DriverPage: React.FC<DriverPageProps> = ({
                         </button>
 
                         {!isPartialReturn && (
-                          <>
-                            {/* Driver Return Order */}
-                            <button
-                              type="button"
-                              onClick={() => onOpenDriverReturn(order)}
-                              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white active:scale-[0.98] transition-all whitespace-nowrap"
-                            >
-                              <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-                              مرجوع کردن سفارش
-                            </button>
-
-                            {/* Return Order to Sales */}
-                            <button
-                              type="button"
-                              onClick={() => onOpenReturnToSales(order)}
-                              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-600 hover:text-white active:scale-[0.98] transition-all whitespace-nowrap"
-                            >
-                              <Undo2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-                              برگشت به فروش
-                            </button>
-                          </>
+                          /* Driver Return Order */
+                          <button
+                            type="button"
+                            onClick={() => onOpenDriverReturn(order)}
+                            className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white active:scale-[0.98] transition-all whitespace-nowrap"
+                          >
+                            <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            مرجوع کردن سفارش
+                          </button>
                         )}
                       </>
                     )}

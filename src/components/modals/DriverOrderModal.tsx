@@ -17,7 +17,6 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  Undo2,
   X,
 } from 'lucide-react';
 import { Order, UploadedDocumentPhoto } from '../../types/order';
@@ -48,7 +47,6 @@ interface DriverOrderModalProps {
     docType: 'invoice' | 'paymentReceipt'
   ) => void;
   onCompleteDelivery: (orderId: string) => void;
-  onOpenReturnToSales: (order: Order) => void;
   onOpenDriverReturn: (order: Order) => void;
 }
 
@@ -61,7 +59,6 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
   onUploadDocument,
   onRemoveDocument,
   onCompleteDelivery,
-  onOpenReturnToSales,
   onOpenDriverReturn,
 }) => {
   const invoiceInputRef = useRef<HTMLInputElement>(null);
@@ -907,24 +904,14 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                 </span>
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                   {!isPartialReturn && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onOpenDriverReturn(order)}
-                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                        مرجوع کردن سفارش
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenReturnToSales(order)}
-                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-600 hover:text-white transition-colors whitespace-nowrap"
-                      >
-                        <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                        برگشت سفارش به فروش
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDriverReturn(order)}
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      مرجوع کردن سفارش
+                    </button>
                   )}
                   <button
                     type="button"
@@ -948,24 +935,14 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                 </span>
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                   {!isPartialReturn && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onOpenDriverReturn(order)}
-                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                        مرجوع کردن سفارش
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenReturnToSales(order)}
-                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-600 hover:text-white transition-colors whitespace-nowrap"
-                      >
-                        <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                        برگشت سفارش به فروش
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDriverReturn(order)}
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      مرجوع کردن سفارش
+                    </button>
                   )}
                   <button
                     type="button"
@@ -1000,24 +977,14 @@ export const DriverOrderModal: React.FC<DriverOrderModalProps> = ({
                 </div>
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                   {!isPartialReturn && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onOpenDriverReturn(order)}
-                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                        مرجوع کردن سفارش
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenReturnToSales(order)}
-                        className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-600 hover:text-white transition-colors whitespace-nowrap"
-                      >
-                        <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                        برگشت سفارش به فروش
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDriverReturn(order)}
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-400 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      مرجوع کردن سفارش
+                    </button>
                   )}
                   <button
                     type="button"
