@@ -130,6 +130,9 @@ export interface AppUser {
   phone: string;
   groupId: string;
   isSystemAdmin?: boolean;
+  username?: string;
+  password?: string;
+  avatarColor?: string;
 }
 
 export interface AccessControlHelpers {

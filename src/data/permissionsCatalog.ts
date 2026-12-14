@@ -831,54 +831,113 @@ export const INITIAL_USER_GROUPS: UserGroup[] = [
 ];
 
 export const INITIAL_APP_USERS: AppUser[] = [
+  // 1. Admin Role (مدیر کل سیستم)
   {
     id: 'user-admin',
     fullName: 'امیر مرادصالح',
     roleTitle: 'مدیر کل سامانه',
     phone: '0912-100-1001',
+    username: 'admin',
+    password: '123',
     groupId: 'group-admins',
     isSystemAdmin: true,
+    avatarColor: 'indigo',
   },
+  // 2. Sales Role (کارشناس فروش)
+  {
+    id: 'user-sales-1',
+    fullName: 'علی کاظمی',
+    roleTitle: 'کارشناس ارشد فروش',
+    phone: '0912-222-3301',
+    username: 'sales',
+    password: '123',
+    groupId: 'group-sales',
+    avatarColor: 'blue',
+  },
+  // 3. Management Role (مدیریت اعتبارات و بازرگانی)
+  {
+    id: 'user-mgmt-1',
+    fullName: 'مسعود بهرامی',
+    roleTitle: 'مدیر اعتبارات و بازرگانی',
+    phone: '0912-333-4401',
+    username: 'management',
+    password: '123',
+    groupId: 'group-management',
+    avatarColor: 'purple',
+  },
+  // 4. Production Role (سرپرست تولید و باسکول)
   {
     id: 'user-prod-1',
     fullName: 'مهدی کریمی',
-    roleTitle: 'سرپرست تولید',
+    roleTitle: 'سرپرست تولید و باسکول',
     phone: '0912-234-5501',
+    username: 'production',
+    password: '123',
     groupId: 'group-production',
+    avatarColor: 'amber',
   },
   {
     id: 'user-prod-2',
     fullName: 'حسین رضایی',
     roleTitle: 'اپراتور باسکول و توزین',
     phone: '0912-234-5502',
+    username: 'weighing',
+    password: '123',
     groupId: 'group-production',
+    avatarColor: 'amber',
   },
+  // 5. Finance Role (کارشناس صدور فاکتور و مالی)
   {
     id: 'user-finance-1',
     fullName: 'سارا محمدی',
-    roleTitle: 'کارشناس صدور فاکتور',
+    roleTitle: 'کارشناس صدور فاکتور و حسابداری',
     phone: '0912-345-6601',
+    username: 'finance',
+    password: '123',
     groupId: 'group-finance',
+    avatarColor: 'emerald',
   },
+  // 6. Shipping Role (مسئول واحد ارسال و لجستیک)
   {
     id: 'user-shipping-1',
     fullName: 'علیرضا حسینی',
-    roleTitle: 'مسئول واحد ارسال',
+    roleTitle: 'مسئول واحد ارسال و لجستیک',
     phone: '0912-456-7701',
+    username: 'shipping',
+    password: '123',
     groupId: 'group-shipping',
+    avatarColor: 'cyan',
   },
+  // 7. Driver Role (راننده توزیع و پخش)
   {
     id: 'user-driver-1',
     fullName: 'رضا احمدی',
-    roleTitle: 'راننده وانت یخچال‌دار',
+    roleTitle: 'راننده توزیع و تحویل بار',
     phone: '0912-567-8801',
+    username: 'driver',
+    password: '123',
     groupId: 'group-drivers',
+    avatarColor: 'teal',
   },
   {
     id: 'user-driver-2',
     fullName: 'سعید محمدی',
     roleTitle: 'راننده پخش منطقه شمال',
     phone: '0912-567-8802',
+    username: 'driver2',
+    password: '123',
     groupId: 'group-drivers',
+    avatarColor: 'teal',
+  },
+  // 8. Viewer Role (ناظر سیستم و بازرس کیفی - فقط مشاهده)
+  {
+    id: 'user-viewer-1',
+    fullName: 'نیما ابراهیمی',
+    roleTitle: 'ناظر و بازرس سیستم (فقط مشاهده)',
+    phone: '0912-888-9901',
+    username: 'viewer',
+    password: '123',
+    groupId: 'group-viewers',
+    avatarColor: 'slate',
   },
 ];

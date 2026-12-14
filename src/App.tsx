@@ -37,12 +37,14 @@ import { DriverPage } from './components/pages/DriverPage';
 import { FinancePage } from './components/pages/FinancePage';
 import { InPersonSalesPage } from './components/pages/InPersonSalesPage';
 import { InventoryPage } from './components/pages/InventoryPage';
+import { LoginPage } from './components/pages/LoginPage';
 import { ManagementPage } from './components/pages/ManagementPage';
 import { ProductionPage } from './components/pages/ProductionPage';
 import { ProductPhotosPage } from './components/pages/ProductPhotosPage';
 import { SalesPage } from './components/pages/SalesPage';
 import { ShippingPage } from './components/pages/ShippingPage';
 import { SupplyManagementPage } from './components/pages/SupplyManagementPage';
+import { UsersPage } from './components/pages/UsersPage';
 import { useAccessControl } from './hooks/useAccessControl';
 import { useCustomerStore } from './hooks/useCustomerStore';
 import { useInventoryStore } from './hooks/useInventoryStore';
@@ -58,7 +60,10 @@ import {
   ReturnToSalesSource,
   WorkflowDepartment,
 } from './types/order';
-import { AccessControlHelpers } from './types/permissions';
+import {
+  canUserAccessDepartment,
+  resolveAllowedPageForUser,
+} from './utils/accessHelpers';
 import {
   DEFAULT_SELECTED_DATE_KEY,
   getWeekDays,
@@ -66,11 +71,28 @@ import {
 import { determineOrderFulfillmentType } from './utils/orderFulfillment';
 import { calculateSupplyDeficits } from './utils/supplyDeficit';
 
-// Access control is in view/configuration mode only right now (not enforced on pages)
-const FULL_ACCESS: AccessControlHelpers = {
-  canView: () => true,
-  canEdit: () => true,
-};
+function getDefaultPageForRole(groupId: string): Department {
+  switch (groupId) {
+    case 'group-admins':
+      return 'sales';
+    case 'group-sales':
+      return 'sales';
+    case 'group-management':
+      return 'management';
+    case 'group-production':
+      return 'production';
+    case 'group-finance':
+      return 'finance';
+    case 'group-shipping':
+      return 'shipping';
+    case 'group-drivers':
+      return 'driver';
+    case 'group-viewers':
+      return 'sales';
+    default:
+      return 'sales';
+  }
+}
 
 export default function App() {
   const {
@@ -114,6 +136,11 @@ export default function App() {
     users,
     currentUser,
     currentUserGroup,
+    userAccessHelpers,
+    isAuthenticated,
+    login,
+    quickLogin,
+    logout,
     switchCurrentUser,
     toggleGroupPermission,
     setGroupSubgroupPermissions,
@@ -122,6 +149,7 @@ export default function App() {
     createGroup,
     deleteGroup,
     createUser,
+    updateUser,
     assignUserToGroup,
     deleteUser,
     resetAccessControl,
@@ -276,6 +304,38 @@ export default function App() {
       markDateSeenByDept(selectedDateKey, activeWorkflowDept);
     }
   }, [activeWorkflowDept, selectedDateKey, markDateSeenByDept]);
+
+  // Ensure activePage is always permitted for the signed-in user
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (
+      !canUserAccessDepartment(
+        activePage,
+        userAccessHelpers,
+        currentUser,
+        currentUserGroup
+      )
+    ) {
+      const preferred = getDefaultPageForRole(
+        currentUserGroup?.id ?? currentUser?.groupId ?? ''
+      );
+      const nextAllowed = resolveAllowedPageForUser(
+        preferred,
+        userAccessHelpers,
+        currentUser,
+        currentUserGroup
+      );
+      setSelectedOrderId(null);
+      setSelectedCustomerId(null);
+      setActivePage(nextAllowed);
+    }
+  }, [
+    isAuthenticated,
+    activePage,
+    userAccessHelpers,
+    currentUser,
+    currentUserGroup,
+  ]);
 
   // Compute daily order counts & unseen counts for the calendar bar
   const metricsByDate = useMemo<Record<string, DayBadgeMetrics>>(() => {
@@ -537,6 +597,22 @@ export default function App() {
       : null;
 
   const handleSelectPage = (page: Department) => {
+    if (
+      !canUserAccessDepartment(
+        page,
+        userAccessHelpers,
+        currentUser,
+        currentUserGroup
+      )
+    ) {
+      pushToast(
+        'عدم دسترسی به این بخش',
+        'حساب کاربری شما مجوز مشاهده این بخش را ندارد.',
+        'کنترل دسترسی',
+        'warning'
+      );
+      return;
+    }
     setSelectedOrderId(null);
     setSelectedCustomerId(null);
     setActivePage(page);
@@ -667,12 +743,45 @@ export default function App() {
       });
     }
 
+    if (
+      !canUserAccessDepartment(
+        'customers',
+        userAccessHelpers,
+        currentUser,
+        currentUserGroup
+      )
+    ) {
+      pushToast(
+        'عدم دسترسی به پرونده طرف حساب',
+        'نقش کاربری شما مجوز مشاهده فهرست طرف حساب‌ها را ندارد.',
+        'کنترل دسترسی',
+        'warning'
+      );
+      return;
+    }
+
     setSelectedOrderId(null);
     setSelectedCustomerId(target.id);
     setActivePage('customers');
   };
 
   const handleOpenCustomerProfileById = (customerId: string) => {
+    if (
+      !canUserAccessDepartment(
+        'customers',
+        userAccessHelpers,
+        currentUser,
+        currentUserGroup
+      )
+    ) {
+      pushToast(
+        'عدم دسترسی به پرونده طرف حساب',
+        'نقش کاربری شما مجوز مشاهده فهرست طرف حساب‌ها را ندارد.',
+        'کنترل دسترسی',
+        'warning'
+      );
+      return;
+    }
     const exists = customers.some((c) => c.id === customerId);
     if (!exists) {
       pushToast(
@@ -688,9 +797,75 @@ export default function App() {
     setActivePage('customers');
   };
 
+  const handleLogout = () => {
+    logout();
+    pushToast(
+      'خروج از حساب کاربری',
+      'شما با موفقیت خارج شدید. اکنون می‌توانید با نقش دیگری وارد شوید.',
+      'احراز هویت',
+      'info'
+    );
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <>
+        <LoginPage
+          users={users}
+          groups={groups}
+          onLogin={(identifier, password) => {
+            const res = login(identifier, password);
+            if (res.success && res.user) {
+              const defaultPage = getDefaultPageForRole(res.user.groupId);
+              setActivePage(defaultPage);
+              pushToast(
+                'ورود موفق به سامانه',
+                `خوش آمدید، ${res.user.fullName} (${res.user.roleTitle})`,
+                'احراز هویت',
+                'success'
+              );
+            }
+            return res;
+          }}
+          onQuickLogin={(userId) => {
+            const res = quickLogin(userId);
+            if (res.success && res.user) {
+              const defaultPage = getDefaultPageForRole(res.user.groupId);
+              setActivePage(defaultPage);
+              pushToast(
+                'ورود سریع موفق',
+                `خوش آمدید، ${res.user.fullName} (${res.user.roleTitle})`,
+                'احراز هویت',
+                'success'
+              );
+            }
+            return res;
+          }}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  const canAccessActivePage = canUserAccessDepartment(
+    activePage,
+    userAccessHelpers,
+    currentUser,
+    currentUserGroup
+  );
+  const canViewSalesBanner = canUserAccessDepartment(
+    'sales',
+    userAccessHelpers,
+    currentUser,
+    currentUserGroup
+  );
+  const canViewCalendarBar =
+    Boolean(currentUser?.isSystemAdmin || currentUserGroup?.id === 'group-admins') ||
+    userAccessHelpers.canView('section_calendar');
+
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden bg-[#f2f4f7] text-slate-900">
-      <EmergencySalesBanner items={inventoryItems} />
+      {canViewSalesBanner && <EmergencySalesBanner items={inventoryItems} />}
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <Sidebar
@@ -698,12 +873,33 @@ export default function App() {
           onSelectPage={handleSelectPage}
           pendingCounts={pendingCountsByDept}
           onRequestReset={() => setResetOpen(true)}
+          access={userAccessHelpers}
+          currentUser={currentUser}
+          currentUserGroup={currentUserGroup}
+          onLogout={handleLogout}
+          onSwitchUser={(userId) => {
+            const target = users.find((u) => u.id === userId);
+            switchCurrentUser(userId);
+            if (target) {
+              setActivePage(getDefaultPageForRole(target.groupId));
+              pushToast(
+                'تغییر کاربر به ' + target.fullName,
+                `نقش جاری: ${target.roleTitle}`,
+                'مدیریت کاربران',
+                'success'
+              );
+            }
+          }}
+          users={users}
         />
 
       <main className="print-container flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-3 py-3.5 pb-24 md:p-5 lg:p-6 md:pb-6">
         <div className="max-w-[1380px] mx-auto w-full min-w-0 flex flex-col gap-3.5 sm:gap-4">
           {/* Top Weekly Daily Calendar Bar */}
-          {activePage !== 'access' &&
+          {canAccessActivePage &&
+            canViewCalendarBar &&
+            activePage !== 'access' &&
+            activePage !== 'users' &&
             activePage !== 'customers' &&
             activePage !== 'product_photos' &&
             activePage !== 'inventory' && (
@@ -717,11 +913,22 @@ export default function App() {
             />
           )}
 
-          {activePage === 'sales' && (
+          {!canAccessActivePage && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
+              <h2 className="text-base font-bold text-slate-800 mb-2">
+                عدم دسترسی به این بخش
+              </h2>
+              <p className="text-sm text-slate-500">
+                نقش کاربری شما مجوز مشاهده این بخش را ندارد.
+              </p>
+            </div>
+          )}
+
+          {canAccessActivePage && activePage === 'sales' && (
             <SalesPage
               orders={standardDayOrders}
               printingOrderId={printingOrderId}
-              access={FULL_ACCESS}
+              access={userAccessHelpers}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
               onOpenNewInvoice={() =>
@@ -735,7 +942,7 @@ export default function App() {
             />
           )}
 
-          {activePage === 'in_person_sales' && (
+          {canAccessActivePage && activePage === 'in_person_sales' && (
             <InPersonSalesPage
               orders={inPersonDayOrders}
               printingOrderId={printingOrderId}
@@ -745,12 +952,12 @@ export default function App() {
             />
           )}
 
-          {activePage === 'management' && (
+          {canAccessActivePage && activePage === 'management' && (
             <ManagementPage
               orders={standardDayOrders}
               customers={customers}
               printingOrderId={printingOrderId}
-              access={FULL_ACCESS}
+              access={userAccessHelpers}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
               onApproveOrder={approveManagementOrder}
@@ -762,19 +969,19 @@ export default function App() {
             />
           )}
 
-          {activePage === 'production' && (
+          {canAccessActivePage && activePage === 'production' && (
             <ProductionPage
               orders={standardDayOrders}
               inventoryItems={inventoryItems}
               printingOrderId={printingOrderId}
-              access={FULL_ACCESS}
+              access={userAccessHelpers}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
               onOpenWeight={(order, item) => setWeightTarget({ order, item })}
             />
           )}
 
-          {activePage === 'inventory' && (
+          {canAccessActivePage && activePage === 'inventory' && (
             <InventoryPage
               items={inventoryItems}
               announcements={inventoryAnnouncements}
@@ -793,49 +1000,79 @@ export default function App() {
             />
           )}
 
-          {activePage === 'supply_management' && (
+          {canAccessActivePage && activePage === 'supply_management' && (
             <SupplyManagementPage
               orders={orders}
               inventoryItems={inventoryItems}
               startDateKey={selectedDateKey}
               onOpenOrder={(orderId, deliveryDate) => {
                 setSelectedDateKey(deliveryDate);
-                setActivePage('sales');
-                setSelectedOrderId(orderId);
+                if (
+                  canUserAccessDepartment(
+                    'sales',
+                    userAccessHelpers,
+                    currentUser,
+                    currentUserGroup
+                  )
+                ) {
+                  setActivePage('sales');
+                  setSelectedOrderId(orderId);
+                } else if (
+                  canUserAccessDepartment(
+                    'production',
+                    userAccessHelpers,
+                    currentUser,
+                    currentUserGroup
+                  )
+                ) {
+                  setActivePage('production');
+                  setSelectedOrderId(orderId);
+                }
               }}
-              onNavigateToInventory={() => setActivePage('inventory')}
+              onNavigateToInventory={() => {
+                if (
+                  canUserAccessDepartment(
+                    'inventory',
+                    userAccessHelpers,
+                    currentUser,
+                    currentUserGroup
+                  )
+                ) {
+                  setActivePage('inventory');
+                }
+              }}
               onGenerateSampleData={seedSampleSupplyOrders}
               onPrint={handlePrintAll}
             />
           )}
 
-          {activePage === 'finance' && (
+          {canAccessActivePage && activePage === 'finance' && (
             <FinancePage
               orders={dayOrders}
               printingOrderId={printingOrderId}
-              access={FULL_ACCESS}
+              access={userAccessHelpers}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
               onOpenCustomerProfile={handleOpenCustomerProfileFromOrder}
             />
           )}
 
-          {activePage === 'shipping' && (
+          {canAccessActivePage && activePage === 'shipping' && (
             <ShippingPage
               orders={standardDayOrders}
               inventoryItems={inventoryItems}
               printingOrderId={printingOrderId}
-              access={FULL_ACCESS}
+              access={userAccessHelpers}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
             />
           )}
 
-          {activePage === 'driver' && (
+          {canAccessActivePage && activePage === 'driver' && (
             <DriverPage
               orders={standardDayOrders}
               printingOrderId={printingOrderId}
-              access={FULL_ACCESS}
+              access={userAccessHelpers}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
               onOpenLocationModal={(order, mode) =>
@@ -846,7 +1083,7 @@ export default function App() {
             />
           )}
 
-          {activePage === 'access' && (
+          {canAccessActivePage && activePage === 'access' && (
             <AccessControlPage
               groups={groups}
               users={users}
@@ -924,7 +1161,82 @@ export default function App() {
             />
           )}
 
-          {activePage === 'customers' &&
+          {canAccessActivePage && activePage === 'users' && (
+            <UsersPage
+              users={users}
+              groups={groups}
+              currentUser={currentUser}
+              onSwitchUser={(userId) => {
+                const target = users.find((u) => u.id === userId);
+                switchCurrentUser(userId);
+                if (target) {
+                  const targetPage = getDefaultPageForRole(target.groupId);
+                  setActivePage(targetPage);
+                  pushToast(
+                    'تغییر هویت به ' + target.fullName,
+                    `شما اکنون با هویت «${target.fullName}» (${target.roleTitle}) فعالیت می‌کنید.`,
+                    'مدیریت کاربران',
+                    'success'
+                  );
+                }
+              }}
+              onCreateUser={(fullName, roleTitle, phone, groupId, username, password) => {
+                const created = createUser(
+                  fullName,
+                  roleTitle,
+                  phone,
+                  groupId,
+                  username,
+                  password
+                );
+                pushToast(
+                  'کاربر جدید با موفقیت اضافه شد',
+                  `کاربر «${created.fullName}» با سمت «${created.roleTitle}» تعریف گردید.`,
+                  'مدیریت کاربران',
+                  'success'
+                );
+                return created;
+              }}
+              onUpdateUser={(userId, updates) => {
+                updateUser(userId, updates);
+                pushToast(
+                  'مشخصات کاربر ذخیره شد',
+                  'اطلاعات کاربر با موفقیت به‌روزرسانی شدند.',
+                  'مدیریت کاربران',
+                  'success'
+                );
+              }}
+              onAssignUserToGroup={(userId, groupId) => {
+                const user = users.find((u) => u.id === userId);
+                const group = groups.find((g) => g.id === groupId);
+                assignUserToGroup(userId, groupId);
+                if (user && group) {
+                  pushToast(
+                    'تغییر نقش و دسترسی کاربر',
+                    `کاربر «${user.fullName}» به گروه «${group.name}» متصل شد.`,
+                    'مدیریت کاربران',
+                    'info'
+                  );
+                }
+              }}
+              onDeleteUser={(userId) => {
+                const target = users.find((u) => u.id === userId);
+                deleteUser(userId);
+                if (target) {
+                  pushToast(
+                    'کاربر حذف شد',
+                    `کاربر «${target.fullName}» از فهرست کاربران حذف گردید.`,
+                    'مدیریت کاربران',
+                    'warning'
+                  );
+                }
+              }}
+              onNavigateToAccess={() => setActivePage('access')}
+            />
+          )}
+
+          {canAccessActivePage &&
+            activePage === 'customers' &&
             (selectedCustomer ? (
               <CustomerProfilePage
                 customer={selectedCustomer}
@@ -973,7 +1285,7 @@ export default function App() {
               />
             ))}
 
-          {activePage === 'product_photos' && (
+          {canAccessActivePage && activePage === 'product_photos' && (
             <ProductPhotosPage
               photos={productPhotos}
               videos={trainingVideos}
@@ -1006,7 +1318,11 @@ export default function App() {
           groups={groups}
           currentUser={currentUser}
           messages={directMessages}
-          onSwitchCurrentUser={switchCurrentUser}
+          onSwitchCurrentUser={
+            currentUser.isSystemAdmin || currentUserGroup?.id === 'group-admins'
+              ? switchCurrentUser
+              : undefined
+          }
           onSendDirectMessage={(recipient, text) =>
             sendDirectMessage(currentUser, recipient, text)
           }
@@ -1035,7 +1351,7 @@ export default function App() {
                 : activeWorkflowDept!
           }
           inventoryItems={inventoryItems}
-          access={FULL_ACCESS}
+          access={userAccessHelpers}
           disableEscape={hasSubModalOpen}
           onClose={() => setSelectedOrderId(null)}
           onPrintSingle={handlePrintSingle}
@@ -1105,7 +1421,7 @@ export default function App() {
               ? selectedOrder
               : null
           }
-          access={FULL_ACCESS}
+          access={userAccessHelpers}
           disableEscape={
             locationModal !== null ||
             returnToSalesTarget !== null ||

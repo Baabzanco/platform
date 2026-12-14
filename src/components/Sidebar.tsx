@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Boxes,
   Factory,
   FilePlus2,
   FileSpreadsheet,
+  LogOut,
   MonitorPlay,
   MoreHorizontal,
   Navigation,
@@ -13,17 +14,26 @@ import {
   ShieldCheck,
   Store,
   Truck,
+  UserCheck,
   UserCircle2,
   Users,
   X,
 } from 'lucide-react';
 import { Department } from '../types/order';
+import { AccessControlHelpers, AppUser, UserGroup } from '../types/permissions';
+import { canUserAccessDepartment } from '../utils/accessHelpers';
 
 interface SidebarProps {
   activePage: Department;
   onSelectPage: (page: Department) => void;
   pendingCounts: Partial<Record<Department, number>>;
   onRequestReset: () => void;
+  access: AccessControlHelpers;
+  currentUser?: AppUser | null;
+  currentUserGroup?: UserGroup | null;
+  onLogout?: () => void;
+  onSwitchUser?: (userId: string) => void;
+  users?: AppUser[];
 }
 
 interface NavItemConfig {
@@ -138,8 +148,14 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
   },
   {
     id: 'access_media',
-    title: 'دسترسی و مدیا',
+    title: 'کاربران و دسترسی',
     items: [
+      {
+        id: 'users',
+        label: 'مدیریت کاربران',
+        shortLabel: 'کاربران',
+        icon: UserCheck,
+      },
       {
         id: 'access',
         label: 'سطح دسترسی کاربران',
@@ -172,46 +188,125 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectPage,
   pendingCounts,
   onRequestReset,
+  access,
+  currentUser,
+  currentUserGroup,
+  onLogout,
+  onSwitchUser: _onSwitchUser,
+  users: _users,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
 
   const getBadgeCount = (id: Department) => pendingCounts[id] ?? 0;
 
-  const isMoreActive =
-    activePage === 'in_person_sales' ||
-    activePage === 'management' ||
-    activePage === 'inventory' ||
-    activePage === 'supply_management' ||
-    activePage === 'driver' ||
-    activePage === 'access' ||
-    activePage === 'customers' ||
-    activePage === 'product_photos';
+  const canAccessUsers = useMemo(
+    () =>
+      canUserAccessDepartment('users', access, currentUser, currentUserGroup),
+    [access, currentUser, currentUserGroup]
+  );
 
-  const moreBadgeCount =
-    getBadgeCount('management') +
-    getBadgeCount('driver') +
-    getBadgeCount('in_person_sales');
+  const canResetData = useMemo(
+    () =>
+      Boolean(
+        currentUser?.isSystemAdmin ||
+          currentUserGroup?.id === 'group-admins' ||
+          access.canView('action_reset_data')
+      ),
+    [access, currentUser, currentUserGroup]
+  );
+
+  const visibleCategories = useMemo(() => {
+    return NAV_CATEGORIES.map((category) => ({
+      ...category,
+      items: category.items.filter((item) =>
+        canUserAccessDepartment(item.id, access, currentUser, currentUserGroup)
+      ),
+    })).filter((category) => category.items.length > 0);
+  }, [access, currentUser, currentUserGroup]);
+
+  const allowedNavItems = useMemo(
+    () =>
+      ALL_NAV_ITEMS.filter((item) =>
+        canUserAccessDepartment(item.id, access, currentUser, currentUserGroup)
+      ),
+    [access, currentUser, currentUserGroup]
+  );
+
+  const { primaryMobileItems, overflowMobileItems } = useMemo(() => {
+    if (allowedNavItems.length <= 4) {
+      return {
+        primaryMobileItems: allowedNavItems,
+        overflowMobileItems: [] as NavItemConfig[],
+      };
+    }
+
+    const preferredPrimary = MOBILE_PRIMARY_TABS.map((tabId) =>
+      allowedNavItems.find((item) => item.id === tabId)
+    ).filter((item): item is NavItemConfig => Boolean(item));
+
+    const chosenIds = new Set(preferredPrimary.map((i) => i.id));
+    for (const item of allowedNavItems) {
+      if (preferredPrimary.length >= 4) break;
+      if (!chosenIds.has(item.id)) {
+        preferredPrimary.push(item);
+        chosenIds.add(item.id);
+      }
+    }
+
+    return {
+      primaryMobileItems: preferredPrimary.slice(0, 4),
+      overflowMobileItems: allowedNavItems.filter(
+        (item) => !chosenIds.has(item.id)
+      ),
+    };
+  }, [allowedNavItems]);
+
+  const isMoreActive = overflowMobileItems.some(
+    (item) => item.id === activePage
+  );
+
+  const moreBadgeCount = overflowMobileItems.reduce(
+    (sum, item) => sum + getBadgeCount(item.id),
+    0
+  );
 
   return (
     <>
       {/* Desktop Side Rail (hidden on mobile) */}
       <aside className="no-print hidden md:flex relative w-[72px] shrink-0 bg-white border-l border-slate-200 flex-col items-center py-2.5 z-30 overflow-visible select-none">
-        {/* Static User Profile */}
-        <div className="flex flex-col items-center text-center px-1 mb-2.5 shrink-0">
-          <div className="w-8 h-8 rounded-full flex items-center justify-center mb-1 border bg-[#0f5864]/10 text-[#0f5864] border-[#0f5864]/25">
+        {/* Dynamic User Profile */}
+        <div
+          onClick={canAccessUsers ? () => onSelectPage('users') : undefined}
+          className={`group relative flex flex-col items-center text-center px-1 mb-2.5 shrink-0 ${
+            canAccessUsers ? 'cursor-pointer' : 'cursor-default'
+          }`}
+          title={
+            canAccessUsers
+              ? 'مشاهده پروفایل و مدیریت کاربران'
+              : `${currentUser?.fullName ?? 'کاربر'} (${currentUser?.roleTitle ?? ''})`
+          }
+        >
+          <div
+            className={`w-8 h-8 rounded-full flex items-center justify-center mb-1 border bg-[#0f5864]/10 text-[#0f5864] border-[#0f5864]/25 ${
+              canAccessUsers ? 'group-hover:scale-105 transition-transform' : ''
+            }`}
+          >
             <UserCircle2 className="w-5 h-5" />
           </div>
-          <span className="text-[10px] font-semibold text-slate-700 leading-tight">
-            امیر مرادصالح
+          <span className="text-[10px] font-semibold text-slate-700 leading-tight truncate max-w-[64px]">
+            {currentUser?.fullName ?? 'امیر مرادصالح'}
+          </span>
+          <span className="text-[8px] text-slate-400 truncate max-w-[64px]">
+            {currentUser?.roleTitle ?? 'مدیر کل'}
           </span>
         </div>
 
-        {/* Categorized Navigation Links (All Pages Visible) */}
+        {/* Categorized Navigation Links (Filtered by User Permissions) */}
         <nav
           aria-label="منوی بخش‌ها"
           className="flex-1 w-full flex flex-col items-center gap-1.5 overflow-visible"
         >
-          {NAV_CATEGORIES.map((category) => (
+          {visibleCategories.map((category) => (
             <div
               key={category.id}
               role="group"
@@ -286,26 +381,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ))}
         </nav>
 
-        {/* Reset Demo Data Button */}
-        <div className="pt-2 mt-1.5 border-t border-slate-100 w-full flex flex-col items-center overflow-visible shrink-0">
-          <button
-            type="button"
-            onClick={onRequestReset}
-            aria-label="بازنشانی داده‌های نمونه"
-            className="group relative w-9 h-9 rounded-lg flex items-center justify-center text-red-600 hover:bg-red-50 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span
-              role="tooltip"
-              className="pointer-events-none opacity-0 translate-x-1.5 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 ease-out absolute right-full mr-3 top-1/2 -translate-y-1/2 whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-red-700 border border-red-200 shadow-[0_8px_24px_-4px_rgba(15,23,42,0.16)] z-50"
+        {/* Reset Demo Data & Logout Buttons */}
+        <div className="pt-2 mt-1.5 border-t border-slate-100 w-full flex flex-col items-center gap-1.5 overflow-visible shrink-0">
+          {canResetData && (
+            <button
+              type="button"
+              onClick={onRequestReset}
+              aria-label="بازنشانی داده‌های نمونه"
+              className="group relative w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
             >
+              <RotateCcw className="w-4 h-4" />
               <span
-                aria-hidden="true"
-                className="absolute top-1/2 -translate-y-1/2 -right-[5px] w-2.5 h-2.5 rotate-45 bg-white border-t border-r border-red-200"
-              />
-              <span className="relative">بازنشانی داده‌های نمونه</span>
-            </span>
-          </button>
+                role="tooltip"
+                className="pointer-events-none opacity-0 translate-x-1.5 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 ease-out absolute right-full mr-3 top-1/2 -translate-y-1/2 whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-red-700 border border-red-200 shadow-[0_8px_24px_-4px_rgba(15,23,42,0.16)] z-50"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1/2 -translate-y-1/2 -right-[5px] w-2.5 h-2.5 rotate-45 bg-white border-t border-r border-red-200"
+                />
+                <span className="relative">بازنشانی داده‌های نمونه</span>
+              </span>
+            </button>
+          )}
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="خروج از حساب کاربری"
+              className="group relative w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            >
+              <LogOut className="w-4 h-4" />
+              <span
+                role="tooltip"
+                className="pointer-events-none opacity-0 translate-x-1.5 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 ease-out absolute right-full mr-3 top-1/2 -translate-y-1/2 whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-red-700 border border-red-200 shadow-[0_8px_24px_-4px_rgba(15,23,42,0.16)] z-50"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1/2 -translate-y-1/2 -right-[5px] w-2.5 h-2.5 rotate-45 bg-white border-t border-r border-red-200"
+                />
+                <span className="relative">خروج از حساب کاربری</span>
+              </span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -314,9 +432,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-label="ناوبری موبایل"
         className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
       >
-        <div className="grid grid-cols-5 h-16 items-center px-1">
-          {MOBILE_PRIMARY_TABS.map((tabId) => {
-            const item = ALL_NAV_ITEMS.find((n) => n.id === tabId)!;
+        <div className="flex items-center justify-around h-16 px-1">
+          {primaryMobileItems.map((item) => {
             const Icon = item.icon;
             const isActive = activePage === item.id;
             const badgeCount = getBadgeCount(item.id);
@@ -330,7 +447,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onSelectPage(item.id);
                 }}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors ${
+                className={`relative flex-1 flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors ${
                   isActive
                     ? 'text-[#0f5864] font-bold'
                     : 'text-slate-500 hover:text-slate-800 font-medium'
@@ -355,12 +472,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
 
-          {/* More Sheet Trigger */}
+          {/* More / Account Sheet Trigger */}
           <button
             type="button"
             onClick={() => setMoreOpen(true)}
             aria-expanded={moreOpen}
-            className={`relative flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors ${
+            className={`relative flex-1 flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors ${
               isMoreActive || moreOpen
                 ? 'text-[#0f5864] font-bold'
                 : 'text-slate-500 hover:text-slate-800 font-medium'
@@ -407,8 +524,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <UserCircle2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900">امیر مرادصالح</div>
-                  <div className="text-[11px] text-slate-500">پنل مدیریت سفارشات</div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {currentUser?.fullName ?? 'امیر مرادصالح'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {currentUser?.roleTitle ?? 'پنل مدیریت سفارشات'}
+                  </div>
                 </div>
               </div>
               <button
@@ -421,176 +542,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </div>
 
-            <div className="p-3 space-y-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('in_person_sales');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'in_person_sales'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Store className="w-5 h-5 shrink-0" />
-                  <span>فروش حضوری</span>
-                </span>
-                {getBadgeCount('in_person_sales') > 0 && (
-                  <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {getBadgeCount('in_person_sales')}
-                  </span>
-                )}
-              </button>
+            <div className="p-3 space-y-1.5 max-h-[70vh] overflow-y-auto">
+              {overflowMobileItems.map((item) => {
+                const Icon = item.icon;
+                const badgeCount = getBadgeCount(item.id);
+                const isActive = activePage === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelectPage(item.id);
+                    }}
+                    className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-[#0f5864]/10 text-[#0f5864]'
+                        : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="w-5 h-5 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {badgeCount > 0 && (
+                      <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('management');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'management'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <ShieldAlert className="w-5 h-5 shrink-0" />
-                  <span>بخش مدیریت (تایید اعتبار)</span>
-                </span>
-                {getBadgeCount('management') > 0 && (
-                  <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {getBadgeCount('management')}
-                  </span>
-                )}
-              </button>
+              {overflowMobileItems.length > 0 && (
+                <div className="my-2 border-t border-slate-100" />
+              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('inventory');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'inventory'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <Boxes className="w-5 h-5 shrink-0" />
-                <span>موجودی اقلام</span>
-              </button>
+              {canResetData && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onRequestReset();
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  <RotateCcw className="w-5 h-5 shrink-0 text-amber-600" />
+                  <span>بازنشانی داده‌های نمونه</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('supply_management');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'supply_management'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <PackagePlus className="w-5 h-5 shrink-0" />
-                  <span>مدیریت تامین</span>
-                </span>
-                {getBadgeCount('supply_management') > 0 && (
-                  <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {getBadgeCount('supply_management')}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('driver');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'driver'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Navigation className="w-5 h-5 shrink-0" />
-                  <span>پنل رانندگان</span>
-                </span>
-                {getBadgeCount('driver') > 0 && (
-                  <span className="tabular-nums min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                    {getBadgeCount('driver')}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('access');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'access'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <ShieldCheck className="w-5 h-5 shrink-0" />
-                <span>سطح دسترسی و گروه‌های کاربری</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('customers');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'customers'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <Users className="w-5 h-5 shrink-0" />
-                <span>لیست طرف حساب‌ها (مشتریان)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectPage('product_photos');
-                }}
-                className={`w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold transition-colors ${
-                  activePage === 'product_photos'
-                    ? 'bg-[#0f5864]/10 text-[#0f5864]'
-                    : 'text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <MonitorPlay className="w-5 h-5 shrink-0" />
-                <span>مدیا آموزشی</span>
-              </button>
-
-              <div className="my-2 border-t border-slate-100" />
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onRequestReset();
-                }}
-                className="w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
-              >
-                <RotateCcw className="w-5 h-5 shrink-0" />
-                <span>بازنشانی داده‌های نمونه</span>
-              </button>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onLogout();
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-bold text-red-600 hover:bg-red-50 transition-colors"
+                >
+                  <LogOut className="w-5 h-5 shrink-0" />
+                  <span>خروج از حساب کاربری</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

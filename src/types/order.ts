@@ -11,6 +11,7 @@ export type Department =
   | 'shipping'
   | 'driver'
   | 'access'
+  | 'users'
   | 'customers'
   | 'product_photos';
 

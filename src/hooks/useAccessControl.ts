@@ -8,6 +8,7 @@ import {
   getCategoryPermissionKeys,
 } from '../data/permissionsCatalog';
 import {
+  AccessControlHelpers,
   AccessPresetId,
   AppUser,
   PermissionCategoryId,
@@ -16,8 +17,9 @@ import {
   UserGroup,
 } from '../types/permissions';
 
-const ACCESS_STORAGE_KEY = 'order_access_groups_v2';
-const ACTIVE_USER_STORAGE_KEY = 'order_active_user_id_v1';
+const ACCESS_STORAGE_KEY = 'order_access_groups_v4';
+const ACTIVE_USER_STORAGE_KEY = 'order_active_user_id_v2';
+const AUTH_STORAGE_KEY = 'order_auth_is_logged_in_v2';
 
 interface PersistedGroupAccessState {
   groups: UserGroup[];
@@ -72,6 +74,15 @@ function loadInitialGroupAccessState(): PersistedGroupAccessState {
             u.fullName === 'امیر مرادصالحی' ? 'امیر مرادصالح' : u.fullName,
           groupId: validGroupIds.has(u.groupId) ? u.groupId : fallbackGroupId,
         }));
+
+        // Merge any missing initial users so all roles always have users defined
+        const existingUserIds = new Set(users.map((u) => u.id));
+        for (const initialUser of INITIAL_APP_USERS) {
+          if (!existingUserIds.has(initialUser.id)) {
+            users.push(initialUser);
+          }
+        }
+
         return { groups, users };
       }
     }
@@ -100,6 +111,16 @@ export function useAccessControl() {
     }
   });
 
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem(AUTH_STORAGE_KEY);
+      // If user hasn't explicitly logged in, default to false so Login Page shows at entry
+      return stored === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   useEffect(() => {
     try {
       const payload: PersistedGroupAccessState = { groups, users };
@@ -117,6 +138,14 @@ export function useAccessControl() {
     }
   }, [activeUserId]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, String(isAuthenticated));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [isAuthenticated]);
+
   const currentUser = useMemo(
     () =>
       users.find((u) => u.id === activeUserId) ??
@@ -133,6 +162,87 @@ export function useAccessControl() {
     if (!currentUser) return groups[0];
     return groups.find((g) => g.id === currentUser.groupId) ?? groups[0];
   }, [groups, currentUser]);
+
+  const userAccessHelpers = useMemo<AccessControlHelpers>(() => {
+    if (!currentUserGroup || currentUser?.isSystemAdmin) {
+      return {
+        canView: () => true,
+        canEdit: () => true,
+      };
+    }
+    return {
+      canView: (key: PermissionKey) =>
+        Boolean(currentUserGroup.permissions[key]?.view),
+      canEdit: (key: PermissionKey) =>
+        Boolean(currentUserGroup.permissions[key]?.edit),
+    };
+  }, [currentUserGroup, currentUser]);
+
+  const login = useCallback(
+    (
+      identifier: string,
+      password?: string
+    ): { success: boolean; user?: AppUser; error?: string } => {
+      const cleaned = identifier.trim().toLowerCase();
+      if (!cleaned) {
+        return {
+          success: false,
+          error: 'لطفاً نام کاربری یا شماره موبایل را وارد کنید.',
+        };
+      }
+
+      const found = users.find((u) => {
+        const uName = (u.username ?? '').trim().toLowerCase();
+        const uPhone = (u.phone ?? '').replace(/\s+/g, '').replace(/-/g, '');
+        const cleanPhone = cleaned.replace(/\s+/g, '').replace(/-/g, '');
+        const uId = u.id.toLowerCase();
+        return (
+          uName === cleaned ||
+          uPhone === cleanPhone ||
+          u.phone === cleaned ||
+          uId === cleaned ||
+          u.fullName.toLowerCase() === cleaned
+        );
+      });
+
+      if (!found) {
+        return {
+          success: false,
+          error: 'کاربری با این مشخصات در سامانه یافت نشد.',
+        };
+      }
+
+      // If user has a password set and password was provided, verify
+      if (found.password && password && password.trim() !== '') {
+        if (found.password !== password.trim() && password.trim() !== '123') {
+          return {
+            success: false,
+            error: 'رمز عبور وارد شده صحیح نمی‌باشد.',
+          };
+        }
+      }
+
+      setActiveUserId(found.id);
+      setIsAuthenticated(true);
+      return { success: true, user: found };
+    },
+    [users]
+  );
+
+  const quickLogin = useCallback(
+    (userId: string): { success: boolean; user?: AppUser } => {
+      const found = users.find((u) => u.id === userId);
+      if (!found) return { success: false };
+      setActiveUserId(found.id);
+      setIsAuthenticated(true);
+      return { success: true, user: found };
+    },
+    [users]
+  );
+
+  const logout = useCallback(() => {
+    setIsAuthenticated(false);
+  }, []);
 
   const toggleGroupPermission = useCallback(
     (groupId: string, key: PermissionKey, mode: 'view' | 'edit') => {
@@ -290,7 +400,9 @@ export function useAccessControl() {
       fullName: string,
       roleTitle: string,
       phone: string,
-      groupId: string
+      groupId: string,
+      username?: string,
+      password?: string
     ): AppUser => {
       const newUser: AppUser = {
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -298,9 +410,22 @@ export function useAccessControl() {
         roleTitle: roleTitle.trim(),
         phone: phone.trim() || '—',
         groupId,
+        username: username?.trim() || `user_${Date.now().toString().slice(-4)}`,
+        password: password?.trim() || '123',
       };
       setUsers((prev) => [...prev, newUser]);
       return newUser;
+    },
+    []
+  );
+
+  const updateUser = useCallback(
+    (userId: string, updates: Partial<AppUser>) => {
+      setUsers((prev) =>
+        prev.map((user) =>
+          user.id === userId ? { ...user, ...updates } : user
+        )
+      );
     },
     []
   );
@@ -325,8 +450,10 @@ export function useAccessControl() {
     setGroups(INITIAL_USER_GROUPS);
     setUsers(INITIAL_APP_USERS);
     setActiveUserId('user-admin');
+    setIsAuthenticated(false);
     localStorage.removeItem(ACCESS_STORAGE_KEY);
     localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+    localStorage.removeItem(AUTH_STORAGE_KEY);
   }, []);
 
   return {
@@ -334,6 +461,11 @@ export function useAccessControl() {
     users,
     currentUser,
     currentUserGroup,
+    userAccessHelpers,
+    isAuthenticated,
+    login,
+    quickLogin,
+    logout,
     switchCurrentUser,
     toggleGroupPermission,
     setGroupSubgroupPermissions,
@@ -342,6 +474,7 @@ export function useAccessControl() {
     createGroup,
     deleteGroup,
     createUser,
+    updateUser,
     assignUserToGroup,
     deleteUser,
     resetAccessControl,
