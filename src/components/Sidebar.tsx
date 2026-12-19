@@ -135,6 +135,18 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
     ],
   },
   {
+    id: 'returns',
+    title: 'مرجوعی‌ها',
+    items: [
+      {
+        id: 'returns',
+        label: 'مرجوعی‌ها (مشترک تولید و ارسال)',
+        shortLabel: 'مرجوعی‌ها',
+        icon: RotateCcw,
+      },
+    ],
+  },
+  {
     id: 'driver',
     title: 'رانندگان',
     items: [

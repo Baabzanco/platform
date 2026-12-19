@@ -109,7 +109,11 @@ export const ProductionPage: React.FC<ProductionPageProps> = ({
     getOutOfStockOrderItems([{ productName }], inventoryItems).length > 0;
 
   const productionVisibleOrders = useMemo(
-    () => orders.filter((o) => o.status !== 'pending_management_approval'),
+    () =>
+      orders.filter(
+        (o) =>
+          o.status !== 'pending_management_approval' && o.status !== 'returned'
+      ),
     [orders]
   );
 

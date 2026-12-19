@@ -40,6 +40,12 @@ export function canUserAccessDepartment(
     case 'shipping':
       return access.canView('section_shipping');
 
+    case 'returns':
+      return (
+        access.canView('section_production') ||
+        access.canView('section_shipping')
+      );
+
     case 'driver':
       return access.canView('section_driver');
 
@@ -67,6 +73,7 @@ const ORDERED_DEPARTMENTS: Department[] = [
   'management',
   'finance',
   'shipping',
+  'returns',
   'driver',
   'customers',
   'product_photos',

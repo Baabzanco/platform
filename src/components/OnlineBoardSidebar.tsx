@@ -111,7 +111,10 @@ export const OnlineBoardSidebar: React.FC<OnlineBoardSidebarProps> = ({
   onMarkThreadRead,
   onOpenCustomerProfileById,
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return window.matchMedia('(min-width: 768px)').matches;
+  });
   const [activeTab, setActiveTab] = useState<LeftPanelTab>('board');
   const [searchQuery, setSearchQuery] = useState('');
   const [tempFilter, setTempFilter] = useState<BoardTempFilter>('all');

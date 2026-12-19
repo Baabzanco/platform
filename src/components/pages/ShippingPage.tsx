@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   Clock,
   Hourglass,
   Lock,
@@ -16,9 +18,15 @@ import {
 import {
   ALL_DEPARTMENT_LABELS,
   DEPARTMENT_LABELS,
+  DRIVERS,
+  SNAPP_DRIVER_NAME,
 } from '../../data/initialOrders';
 import { InventoryItem } from '../../types/inventory';
-import { Order, OrderFulfillmentType } from '../../types/order';
+import {
+  Order,
+  OrderFulfillmentType,
+  SnappDeliveryInput,
+} from '../../types/order';
 import { AccessControlHelpers } from '../../types/permissions';
 import { formatWeight, getShippingWeight } from '../../utils/formatters';
 import { toPersianDigits } from '../../utils/jalaliCalendar';
@@ -27,6 +35,7 @@ import {
   resolveOrderFulfillmentType,
 } from '../../utils/orderFulfillment';
 import { OrderFulfillmentBadge } from '../OrderFulfillmentBadge';
+import { ShippingOrderAccordion } from '../ShippingOrderAccordion';
 
 interface ShippingPageProps {
   orders: Order[];
@@ -34,16 +43,38 @@ interface ShippingPageProps {
   printingOrderId: string | null;
   access: AccessControlHelpers;
   onPrintAll: () => void;
-  onSelectOrder: (orderId: string) => void;
+  onPrintSingle: (orderId: string) => void;
+  onSelectDriver: (orderId: string, driverName: string) => void;
+  onSubmitDelivery: (orderId: string, weights: Record<string, number>) => void;
+  onSubmitSnappDelivery: (orderId: string, input: SnappDeliveryInput) => void;
+  onSubmitDiscrepancy: (
+    orderId: string,
+    updatedWeights: Record<string, number>,
+    note: string
+  ) => void;
+  onOpenReturn: (order: Order) => void;
+  onOpenShippingReturnReceive: (order: Order) => void;
+  onConfirmReturn: (orderId: string, dept: 'shipping') => void;
+  onDriverMissingWarning: (orderCode: string) => void;
+  onCallCustomer: (order: Order) => void;
 }
 
 
 
+function isReadyAfterProduction(order: Order): boolean {
+  return (
+    order.status === 'pending_shipping' ||
+    order.status === 'pending_finance_approval'
+  );
+}
+
+function canAssignDriverOnOrder(order: Order): boolean {
+  return order.status === 'in_production' || isReadyAfterProduction(order);
+}
+
 function isLocked(order: Order): boolean {
   return (
     order.status === 'pending_management_approval' ||
-    order.status === 'in_production' ||
-    order.status === 'pending_finance_approval' ||
     order.status === 'finance_discrepancy_review' ||
     order.status === 'returned_to_sales'
   );
@@ -51,7 +82,7 @@ function isLocked(order: Order): boolean {
 
 function canShippingActOnOrder(order: Order): boolean {
   return (
-    order.status === 'pending_shipping' ||
+    isReadyAfterProduction(order) ||
     order.status === 'delivered' ||
     order.status === 'returned'
   );
@@ -65,19 +96,18 @@ function isPendingReturnConfirmInShipping(order: Order): boolean {
 }
 
 function isShippingPriority(order: Order): boolean {
-  return (
-    isPendingReturnConfirmInShipping(order) || order.status === 'pending_shipping'
-  );
+  return isPendingReturnConfirmInShipping(order) || isReadyAfterProduction(order);
 }
 
 function getShippingSortRank(order: Order): number {
   if (isPendingReturnConfirmInShipping(order)) return 0;
-  if (order.status === 'pending_shipping') return 1;
-  if (order.status === 'finance_discrepancy_review') return 2;
-  if (isLocked(order)) return 3;
-  if (order.status === 'delivered') return 4;
-  if (order.status === 'returned') return 5;
-  return 6;
+  if (isReadyAfterProduction(order)) return 1;
+  if (order.status === 'in_production') return 2;
+  if (order.status === 'finance_discrepancy_review') return 3;
+  if (isLocked(order)) return 4;
+  if (order.status === 'delivered') return 5;
+  if (order.status === 'returned') return 6;
+  return 7;
 }
 
 function getShippingStatusDisplay(order: Order): {
@@ -125,14 +155,24 @@ function getShippingStatusDisplay(order: Order): {
     }
     return { label: `تحویل به ${order.driverName}`, className: 'text-emerald-700' };
   }
-  if (order.status === 'pending_shipping') {
-    return { label: 'آماده تخصیص راننده و خروج', className: 'text-[#0f5864]' };
+  if (isReadyAfterProduction(order)) {
+    return {
+      label: order.driverName
+        ? `تایید تولید شد — آماده ارسال به ${order.driverName}`
+        : 'تایید تولید شد — آماده تایید وزن و ارسال',
+      className: 'text-[#0f5864]',
+    };
   }
   if (order.status === 'finance_discrepancy_review') {
     return { label: 'ارجاع به صدور فاکتور (مغایرت وزن)', className: 'text-amber-700' };
   }
   if (order.status === 'in_production') {
-    return { label: 'در حال تولید (در انتظار فاکتور)', className: 'text-slate-500' };
+    return {
+      label: order.driverName
+        ? `در حال تولید (راننده: ${order.driverName})`
+        : 'در حال تولید — امکان تخصیص راننده',
+      className: 'text-amber-700',
+    };
   }
   return { label: 'در انتظار تایید واحد صدور فاکتور', className: 'text-slate-500' };
 }
@@ -141,28 +181,48 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
   orders,
   inventoryItems = [],
   printingOrderId,
+  access,
   onPrintAll,
-  onSelectOrder,
+  onPrintSingle,
+  onSelectDriver,
+  onSubmitDelivery,
+  onSubmitSnappDelivery,
+  onSubmitDiscrepancy,
+  onOpenReturn,
+  onOpenShippingReturnReceive,
+  onConfirmReturn,
+  onDriverMissingWarning,
+  onCallCustomer,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [fulfillmentFilter, setFulfillmentFilter] = useState<
     'all' | OrderFulfillmentType
   >('all');
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+
+  const toggleOrder = (orderId: string) => {
+    setExpandedOrderId((prev) => (prev === orderId ? null : orderId));
+  };
+
+  const shippingVisibleOrders = useMemo(
+    () => orders.filter((o) => o.status !== 'returned'),
+    [orders]
+  );
 
   const fulfillmentCounts = useMemo(() => {
     let confirmed = 0;
     let preOrder = 0;
-    for (const order of orders) {
+    for (const order of shippingVisibleOrders) {
       const f = resolveOrderFulfillmentType(order, inventoryItems);
       if (f === 'confirmed_sale') confirmed += 1;
       else preOrder += 1;
     }
     return { confirmed, preOrder };
-  }, [orders, inventoryItems]);
+  }, [shippingVisibleOrders, inventoryItems]);
 
   const sortedAndFilteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = orders.filter((order) => {
+    const filtered = shippingVisibleOrders.filter((order) => {
       if (fulfillmentFilter !== 'all') {
         const type = resolveOrderFulfillmentType(order, inventoryItems);
         if (type !== fulfillmentFilter) return false;
@@ -191,7 +251,7 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
       }
       return 0;
     });
-  }, [orders, searchQuery, fulfillmentFilter, inventoryItems]);
+  }, [shippingVisibleOrders, searchQuery, fulfillmentFilter, inventoryItems]);
 
   const priorityCount = useMemo(
     () => sortedAndFilteredOrders.filter(isShippingPriority).length,
@@ -249,7 +309,7 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              همه سفارش‌ها ({toPersianDigits(orders.length)})
+              همه سفارش‌ها ({toPersianDigits(shippingVisibleOrders.length)})
             </button>
             <button
               type="button"
@@ -293,11 +353,11 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
         {sortedAndFilteredOrders.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
             <p className="text-sm font-medium text-slate-600 mb-3">
-              {orders.length === 0
+              {shippingVisibleOrders.length === 0
                 ? 'در این تاریخ سفارشی برای ارسال ثبت نشده است.'
                 : 'سفارشی در این بخش یافت نشد.'}
             </p>
-            {orders.length > 0 && (
+            {shippingVisibleOrders.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -316,7 +376,9 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
             const returned = order.status === 'returned';
             const pendingReturnConfirm = isPendingReturnConfirmInShipping(order);
             const delivered = order.status === 'delivered';
-            const readyToShip = order.status === 'pending_shipping';
+            const inProduction = order.status === 'in_production';
+            const readyToShip = isReadyAfterProduction(order);
+            const canAssignDriver = canAssignDriverOnOrder(order);
             const discrepancyReview = order.status === 'finance_discrepancy_review';
             const canAct = canShippingActOnOrder(order);
             const statusDisplay = getShippingStatusDisplay(order);
@@ -338,6 +400,7 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
               priorityCount > 0 && index === priorityCount;
 
             const returnedToSales = order.status === 'returned_to_sales';
+            const isExpanded = expandedOrderId === order.id;
             const cardStyle = pendingReturnConfirm
               ? 'border-2 border-red-500 bg-white shadow-md ring-2 ring-red-500/20'
               : returnedToSales
@@ -350,11 +413,13 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                       : 'border-2 border-[#0f5864] bg-white shadow-md ring-2 ring-[#0f5864]/15'
                     : delivered
                       ? 'border border-emerald-400 bg-emerald-50/20'
-                      : discrepancyReview
-                        ? 'border border-amber-300 bg-amber-50/25 hover:border-amber-400'
-                        : isPreOrder
-                          ? 'border border-violet-300 bg-violet-50/20 hover:border-violet-400'
-                          : 'border border-slate-200 bg-slate-50/55 hover:border-slate-300';
+                      : inProduction
+                        ? 'border border-amber-300/90 bg-white hover:border-amber-400'
+                        : discrepancyReview
+                          ? 'border border-amber-300 bg-amber-50/25 hover:border-amber-400'
+                          : isPreOrder
+                            ? 'border border-violet-300 bg-violet-50/20 hover:border-violet-400'
+                            : 'border border-slate-200 bg-slate-50/55 hover:border-slate-300';
 
             return (
               <React.Fragment key={order.id}>
@@ -374,7 +439,8 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectOrder(order.id)}
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleOrder(order.id)}
                     className="w-full text-right block active:bg-slate-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0f5864]"
                   >
                     {pendingReturnConfirm && (
@@ -397,9 +463,19 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                       <div className="no-print px-4 sm:px-5 py-2 bg-[#0f5864] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                         <span className="inline-flex items-center gap-1.5">
                           <Zap className="w-3.5 h-3.5 shrink-0" />
-                          اولویت ارسال — آماده تخصیص راننده و خروج
+                          اولویت ارسال — تایید تولید انجام شد · آماده تایید وزن و ارسال به راننده
                         </span>
-                        <span className="opacity-95 text-[11px]">تخصیص راننده</span>
+                        <span className="opacity-95 text-[11px]">تایید وزن و ارسال</span>
+                      </div>
+                    )}
+
+                    {inProduction && (
+                      <div className="no-print px-4 sm:px-5 py-1.5 bg-amber-50 text-amber-900 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          در حال تولید — امکان تخصیص راننده فعال است (سایر اقدامات پس از تایید تولید)
+                        </span>
+                        <span className="text-amber-700">فقط تخصیص راننده</span>
                       </div>
                     )}
 
@@ -478,12 +554,33 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
 
                       <div
                         className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-bold shrink-0 ${
-                          canAct ? 'text-[#0f5864]' : 'text-slate-500'
+                          canAct
+                            ? 'text-[#0f5864]'
+                            : inProduction
+                              ? 'text-amber-700'
+                              : 'text-slate-500'
                         }`}
                       >
-                        {!canAct && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                        <span>{canAct ? 'مشاهده و اقدام' : 'فقط مشاهده'}</span>
-                        <ChevronLeft className="w-4 h-4" />
+                        {!canAct && !inProduction && (
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {inProduction && (
+                          <Truck className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isExpanded
+                            ? 'بستن جزئیات'
+                            : canAct
+                              ? 'بررسی اقلام و اقدام'
+                              : inProduction
+                                ? 'مشاهده و تعیین راننده'
+                                : 'مشاهده جزئیات'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
                       </div>
                     </div>
 
@@ -499,15 +596,105 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
 
                       <div
                         className={`sm:hidden no-print inline-flex items-center justify-end gap-1 text-xs font-bold pt-1 ${
-                          canAct ? 'text-[#0f5864]' : 'text-slate-500'
+                          canAct
+                            ? 'text-[#0f5864]'
+                            : inProduction
+                              ? 'text-amber-700'
+                              : 'text-slate-500'
                         }`}
                       >
-                        {!canAct && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                        <span>{canAct ? 'مشاهده و اقدام' : 'فقط مشاهده'}</span>
-                        <ChevronLeft className="w-4 h-4" />
+                        {!canAct && !inProduction && (
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {inProduction && (
+                          <Truck className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isExpanded
+                            ? 'بستن'
+                            : canAct
+                              ? 'بررسی اقلام'
+                              : inProduction
+                                ? 'تخصیص راننده'
+                                : 'مشاهده'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
                       </div>
                     </div>
                   </button>
+
+                  {/* Collapsed Inline Driver Assignment Bar (hidden while expanded to avoid duplicate controls) */}
+                  {!isExpanded &&
+                    canAssignDriver &&
+                    access.canEdit('field_driver_assignment') && (
+                      <div className="no-print px-4 sm:px-5 py-2.5 bg-slate-50/90 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
+                          <label
+                            htmlFor={`shipping-card-driver-${order.id}`}
+                            className="text-xs font-bold text-slate-700 whitespace-nowrap inline-flex items-center gap-1.5 shrink-0"
+                          >
+                            <Truck className="w-3.5 h-3.5 text-[#0f5864]" />
+                            تعیین راننده:
+                          </label>
+                          <select
+                            id={`shipping-card-driver-${order.id}`}
+                            value={order.driverName}
+                            onChange={(e) =>
+                              onSelectDriver(order.id, e.target.value)
+                            }
+                            className="w-full sm:max-w-xs h-10 sm:h-8 px-2.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                          >
+                            <option value="">-- انتخاب راننده --</option>
+                            {DRIVERS.map((driver) => (
+                              <option key={driver.id} value={driver.name}>
+                                {driver.name} ({driver.vehicle})
+                              </option>
+                            ))}
+                            <option value={SNAPP_DRIVER_NAME}>
+                              اسنپ (ارسال مستقیم به صدور فاکتور)
+                            </option>
+                          </select>
+                        </div>
+
+                        {inProduction ? (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200/90 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0">
+                            <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            سایر اقدامات پس از تایید نهایی تولید فعال می‌شود
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedOrderId(order.id)}
+                            className="min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#0f5864] text-white hover:bg-[#0b434d] transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                            بررسی اقلام و تایید وزن
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                  {/* Inline Accordion Body (No Popup!) */}
+                  {isExpanded && (
+                    <ShippingOrderAccordion
+                      order={order}
+                      access={access}
+                      onSelectDriver={onSelectDriver}
+                      onSubmitDelivery={onSubmitDelivery}
+                      onSubmitSnappDelivery={onSubmitSnappDelivery}
+                      onSubmitDiscrepancy={onSubmitDiscrepancy}
+                      onOpenReturn={onOpenReturn}
+                      onOpenShippingReturnReceive={onOpenShippingReturnReceive}
+                      onConfirmReturn={onConfirmReturn}
+                      onDriverMissingWarning={onDriverMissingWarning}
+                      onPrintSingle={onPrintSingle}
+                      onCallCustomer={onCallCustomer}
+                    />
+                  )}
 
                   {/* Print-only Full Detail Table */}
                   <div className="hidden print:block border-t border-slate-200 bg-white">

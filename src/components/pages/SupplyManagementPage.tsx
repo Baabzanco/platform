@@ -12,6 +12,7 @@ import {
   Printer,
   Search,
   Snowflake,
+  Table2,
   X,
 } from 'lucide-react';
 import { InventoryItem } from '../../types/inventory';
@@ -32,7 +33,8 @@ interface SupplyManagementPageProps {
   onPrint?: () => void;
 }
 
-type SupplyViewMode = 'by_product' | 'by_day';
+type SupplyViewMode = 'by_product' | 'matrix_by_date';
+type SupplyHorizonDays = 3 | 7;
 type SupplyTempFilter = 'all' | 'fresh' | 'frozen';
 
 function formatKgValue(val: number): string {
@@ -56,8 +58,8 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
   onGenerateSampleData,
   onPrint,
 }) => {
-  const [is7DaysHorizon, setIs7DaysHorizon] = useState<boolean>(true);
-  const horizonDaysCount = is7DaysHorizon ? 7 : 1;
+  const [horizonDaysCount, setHorizonDaysCount] =
+    useState<SupplyHorizonDays>(7);
   const [viewMode, setViewMode] = useState<SupplyViewMode>('by_product');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
@@ -65,6 +67,10 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
   const [expandedProductKeys, setExpandedProductKeys] = useState<
     Record<string, boolean>
   >({});
+  const [selectedMatrixCell, setSelectedMatrixCell] = useState<{
+    productKey: string;
+    dateKey: string;
+  } | null>(null);
 
   const report = useMemo(
     () =>
@@ -107,41 +113,6 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
     });
   }, [report.deficits, tempFilter, selectedGroup, searchQuery]);
 
-  const filteredDailySummaries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return report.dailySummaries
-      .map((day) => {
-        const products = day.products.filter((p) => {
-          if (tempFilter === 'fresh' && p.isFrozen) return false;
-          if (tempFilter === 'frozen' && !p.isFrozen) return false;
-          if (selectedGroup !== 'all' && p.groupName !== selectedGroup) {
-            return false;
-          }
-          if (q) {
-            const matchesName = p.productName.toLowerCase().includes(q);
-            const matchesGroup = p.groupName.toLowerCase().includes(q);
-            const matchesOrder = p.orders.some(
-              (o) =>
-                o.customerName.toLowerCase().includes(q) ||
-                o.orderCode.toLowerCase().includes(q)
-            );
-            if (!matchesName && !matchesGroup && !matchesOrder) return false;
-          }
-          return true;
-        });
-        const totalIncrementalDeficitKg =
-          Math.round(
-            products.reduce((sum, p) => sum + p.incrementalDeficitKg, 0) * 100
-          ) / 100;
-        return {
-          ...day,
-          products,
-          totalIncrementalDeficitKg,
-        };
-      })
-      .filter((day) => day.products.length > 0);
-  }, [report.dailySummaries, tempFilter, selectedGroup, searchQuery]);
-
   const filteredNetDeficitKg = useMemo(
     () =>
       Math.round(
@@ -149,6 +120,33 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
       ) / 100,
     [filteredDeficits]
   );
+
+  // Per-column daily totals for the matrix view footer
+  const matrixColumnTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const day of report.horizonDays) {
+      let sum = 0;
+      for (const item of filteredDeficits) {
+        const match = item.dailyDeficits.find((d) => d.dateKey === day.dateKey);
+        if (match) sum += match.incrementalDeficitKg;
+      }
+      totals[day.dateKey] = Math.round(sum * 100) / 100;
+    }
+    return totals;
+  }, [report.horizonDays, filteredDeficits]);
+
+  const activeMatrixCellDetail = useMemo(() => {
+    if (!selectedMatrixCell) return null;
+    const item = filteredDeficits.find(
+      (d) => d.key === selectedMatrixCell.productKey
+    );
+    if (!item) return null;
+    const day = item.dailyDeficits.find(
+      (d) => d.dateKey === selectedMatrixCell.dateKey
+    );
+    if (!day) return null;
+    return { item, day };
+  }, [selectedMatrixCell, filteredDeficits]);
 
   const toggleExpanded = (key: string) => {
     setExpandedProductKeys((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -222,25 +220,69 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
           </div>
         </div>
 
-        {/* Horizon Toggle & View Mode Switcher */}
+        {/* Horizon Toggle (3 / 7 Days) & Two View Mode Tabs */}
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setIs7DaysHorizon(!is7DaysHorizon)}
-            className={`h-8 sm:h-7 px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-              is7DaysHorizon
-                ? 'bg-[#0f5864] text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
-            }`}
+          <div
+            role="group"
+            aria-label="بازه زمانی پیش‌بینی تامین"
+            className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200"
           >
-            <CalendarDays className="w-4 h-4 shrink-0" />
-            <span>۷ روز آینده</span>
-          </button>
+            {([3, 7] as SupplyHorizonDays[]).map((days) => (
+              <button
+                key={days}
+                type="button"
+                onClick={() => {
+                  setHorizonDaysCount(days);
+                  setSelectedMatrixCell(null);
+                }}
+                className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                  horizonDaysCount === days
+                    ? 'bg-[#0f5864] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                <span>{toPersianDigits(days)} روز آینده</span>
+              </button>
+            ))}
+          </div>
 
-          <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
-            <span className="h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold bg-[#0f5864] text-white shadow-2xs inline-flex items-center">
-              تفکیک بر اساس محصول
-            </span>
+          <div
+            role="tablist"
+            aria-label="حالت نمایش مدیریت تامین"
+            className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'by_product'}
+              onClick={() => {
+                setViewMode('by_product');
+                setSelectedMatrixCell(null);
+              }}
+              className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                viewMode === 'by_product'
+                  ? 'bg-[#0f5864] text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Boxes className="w-3.5 h-3.5 shrink-0" />
+              <span>تفکیک بر اساس محصول</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'matrix_by_date'}
+              onClick={() => setViewMode('matrix_by_date')}
+              className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                viewMode === 'matrix_by_date'
+                  ? 'bg-[#0f5864] text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5 shrink-0" />
+              <span>جدول ماتریسی تاریخ‌ها</span>
+            </button>
           </div>
         </div>
       </section>
@@ -616,92 +658,206 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
           )}
         </section>
       ) : (
-        /* VIEW 2: Day-by-Day Incremental Net Deficit Breakdown */
-        <section className="space-y-3">
-          {filteredDailySummaries.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
-              در این بازه و فیلتر، روزی با کسری جدید ثبت نشده است.
+        /* VIEW 2: Product x Date Matrix Table */
+        <section className="space-y-3 w-full min-w-0">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden w-full min-w-0">
+            <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Table2 className="w-4 h-4 text-[#0f5864] shrink-0" />
+                <h2 className="text-xs sm:text-[13px] font-bold text-slate-900">
+                  جدول تامین کالاها به تفکیک تاریخ ({toPersianDigits(horizonDaysCount)} روز آینده)
+                </h2>
+              </div>
+              <span className="text-[11px] text-slate-500">
+                روی هر عدد کلیک کنید تا سفارش‌های آن روز نمایش داده شود
+              </span>
             </div>
-          ) : (
-            filteredDailySummaries.map((day) => (
-              <div
-                key={day.dateKey}
-                className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs"
-              >
-                <div className="px-3.5 sm:px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CalendarDays className="w-4 h-4 text-[#0f5864] shrink-0" />
-                    <span className="text-xs sm:text-sm font-bold text-slate-900">
-                      {day.weekdayName} {day.dateLabel}
-                    </span>
-                    <span className="text-[11px] sm:text-xs text-slate-500">
-                      ({getDayOffsetLabel(day.dayOffset)})
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-[11px] sm:text-xs text-slate-600 tabular-nums">
-                      {toPersianDigits(day.products.length)} قلم دارای کسری جدید
-                    </span>
-                    <span className="px-2.5 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[11px] sm:text-xs font-bold tabular-nums">
-                      کسری خالص روز: {formatKgValue(day.totalIncrementalDeficitKg)} کیلوگرم
-                    </span>
-                  </div>
-                </div>
 
-                <div className="divide-y divide-slate-100">
-                  {day.products.map((prod) => (
-                    <div
-                      key={`${day.dateKey}-${prod.key}`}
-                      className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0"
-                    >
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          {prod.isFrozen && (
-                            <Snowflake className="w-4 h-4 text-sky-600 shrink-0" />
-                          )}
-                          <span className="text-xs sm:text-[13px] font-bold text-slate-900 break-words">
-                            {prod.productName}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            · {prod.groupName}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          {prod.orders.map((ord) => (
-                            <button
-                              key={`${ord.orderId}-${ord.deliverySlot}`}
-                              type="button"
-                              onClick={() =>
-                                onOpenOrder(ord.orderId, ord.deliveryDate)
-                              }
-                              className="max-w-full min-w-0 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-[#0f5864] text-[11px] font-semibold transition-colors tabular-nums"
-                            >
-                              <span className="truncate">{ord.customerName}</span>
-                              <span className="text-slate-400 shrink-0">
-                                ({formatKgValue(ord.committedWeightKg)} ک)
-                              </span>
-                              <ExternalLink className="w-3 h-3 shrink-0" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="text-left shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                        <span
-                          dir="ltr"
-                          className="text-sm font-bold text-rose-700 tabular-nums"
+            {filteredDeficits.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                موردی مطابق فیلتر انتخاب‌شده یافت نشد.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-700">
+                      <th className="sticky right-0 z-10 bg-slate-50 py-3 px-4 border-l border-slate-200 min-w-[170px] whitespace-nowrap">
+                        نام کالا
+                      </th>
+                      {report.horizonDays.map((day, idx) => (
+                        <th
+                          key={day.dateKey}
+                          className="py-2.5 px-3 text-center border-l border-slate-200/80 min-w-[100px] whitespace-nowrap"
                         >
-                          -{formatKgValue(prod.incrementalDeficitKg)} کیلو
-                        </span>
-                        <span className="text-[10px] text-slate-500 tabular-nums">
-                          تراز تجمعی تا پایان روز: {formatKgValue(prod.projectedBalanceKg)} کیلو
-                        </span>
+                          <div className="text-[11px] font-bold text-slate-900">
+                            {day.dateLabel}
+                          </div>
+                          <div className="text-[10px] font-medium text-slate-500 mt-0.5">
+                            {idx === 0
+                              ? 'امروز'
+                              : idx === 1
+                                ? 'فردا'
+                                : day.weekdayName}
+                          </div>
+                        </th>
+                      ))}
+                      <th className="py-3 px-4 text-center bg-[#0f5864]/5 text-[#0f5864] min-w-[115px] whitespace-nowrap">
+                        جمع کل
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {filteredDeficits.map((item) => (
+                      <tr
+                        key={`matrix-${item.key}`}
+                        className="hover:bg-slate-50/70 transition-colors"
+                      >
+                        <td className="sticky right-0 z-10 bg-white py-3 px-4 border-l border-slate-200">
+                          <div className="flex items-center gap-1.5">
+                            {item.isFrozen && (
+                              <Snowflake className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                            )}
+                            <span className="font-bold text-slate-900 whitespace-nowrap">
+                              {item.productName}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 mt-0.5 whitespace-nowrap">
+                            {item.groupName}
+                          </div>
+                        </td>
+
+                        {report.horizonDays.map((day) => {
+                          const dayMatch = item.dailyDeficits.find(
+                            (d) => d.dateKey === day.dateKey
+                          );
+                          const kg = dayMatch?.incrementalDeficitKg ?? 0;
+                          const isSelected =
+                            selectedMatrixCell?.productKey === item.key &&
+                            selectedMatrixCell?.dateKey === day.dateKey;
+
+                          return (
+                            <td
+                              key={`${item.key}-${day.dateKey}`}
+                              className="p-1.5 text-center border-l border-slate-100 whitespace-nowrap"
+                            >
+                              {kg > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedMatrixCell((prev) =>
+                                      prev?.productKey === item.key &&
+                                      prev?.dateKey === day.dateKey
+                                        ? null
+                                        : {
+                                            productKey: item.key,
+                                            dateKey: day.dateKey,
+                                          }
+                                    )
+                                  }
+                                  className={`w-full px-2.5 py-2 rounded-lg text-xs font-bold tabular-nums transition-all ${
+                                    isSelected
+                                      ? 'bg-[#0f5864] text-white ring-2 ring-[#0f5864]/30'
+                                      : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/70'
+                                  }`}
+                                >
+                                  {formatKgValue(kg)} کیلو
+                                </button>
+                              ) : (
+                                <span className="text-slate-300 tabular-nums">
+                                  —
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
+
+                        <td className="py-3 px-4 text-center font-bold text-[#0f5864] bg-[#0f5864]/[0.04] tabular-nums whitespace-nowrap text-[13px]">
+                          {formatKgValue(item.netDeficitKg)} کیلو
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-50 border-t-2 border-slate-200 text-xs font-bold">
+                      <td className="sticky right-0 z-10 bg-slate-50 py-3.5 px-4 border-l border-slate-200 text-slate-800 whitespace-nowrap">
+                        جمع کل ({toPersianDigits(filteredDeficits.length)} کالا)
+                      </td>
+                      {report.horizonDays.map((day) => {
+                        const colTotal = matrixColumnTotals[day.dateKey] ?? 0;
+                        return (
+                          <td
+                            key={`total-${day.dateKey}`}
+                            className={`py-3.5 px-3 text-center border-l border-slate-200/80 tabular-nums whitespace-nowrap ${
+                              colTotal > 0 ? 'text-rose-700' : 'text-slate-300'
+                            }`}
+                          >
+                            {colTotal > 0 ? `${formatKgValue(colTotal)} کیلو` : '—'}
+                          </td>
+                        );
+                      })}
+                      <td className="py-3.5 px-4 text-center bg-[#0f5864]/10 text-[#0f5864] tabular-nums whitespace-nowrap text-sm">
+                        {formatKgValue(filteredNetDeficitKg)} کیلو
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Inline Detail Panel when a Matrix Cell is Selected */}
+          {activeMatrixCellDetail && (
+            <div className="no-print bg-white border-2 border-[#0f5864]/40 rounded-xl p-4 space-y-3 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                <div>
+                  <h3 className="text-xs sm:text-[13px] font-bold text-slate-900">
+                    جزئیات سفارش‌های «{activeMatrixCellDetail.item.productName}» —{' '}
+                    {activeMatrixCellDetail.day.weekdayName}{' '}
+                    {activeMatrixCellDetail.day.dateLabel}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                    موجودی ابتدای روز: {formatKgValue(activeMatrixCellDetail.day.openingStockKg)} کیلو · کل تقاضای روز: {formatKgValue(activeMatrixCellDetail.day.dayDemandKg)} کیلو · کسری خالص روز: <strong className="text-rose-700">{formatKgValue(activeMatrixCellDetail.day.incrementalDeficitKg)} کیلو</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMatrixCell(null)}
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  aria-label="بستن جزئیات"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {activeMatrixCellDetail.day.orders.map((ord) => (
+                  <button
+                    key={`${ord.orderId}-${ord.deliverySlot}`}
+                    type="button"
+                    onClick={() =>
+                      onOpenOrder(ord.orderId, ord.deliveryDate)
+                    }
+                    className="px-3 py-2.5 rounded-lg bg-slate-50 hover:bg-sky-50 border border-slate-200 text-right flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 truncate">
+                        {ord.customerName}
+                      </div>
+                      <div className="text-[10px] text-slate-500 tabular-nums">
+                        کد {ord.orderCode} · بازه {ord.deliverySlot}
                       </div>
                     </div>
-                  ))}
-                </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-bold text-[#0f5864] tabular-nums">
+                        {formatKgValue(ord.committedWeightKg)} کیلو
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 text-[#0f5864]" />
+                    </div>
+                  </button>
+                ))}
               </div>
-            ))
+            </div>
           )}
         </section>
       )}

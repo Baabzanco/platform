@@ -194,10 +194,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const readyToShip = order.status === 'pending_shipping';
   const delivered = order.status === 'delivered' || hideReturnForCurrentDept;
 
+  const awaitingFinanceIssue =
+    readyForFinance || (delivered && Boolean(order.financeInvoicePending));
   const prodCompleted =
     readyForFinance || discrepancy || readyToShip || delivered;
-  const financeApproved = readyToShip || delivered;
-  const financeCanAct = readyForFinance || discrepancy;
+  const financeApproved =
+    readyToShip || (delivered && !order.financeInvoicePending);
+  const financeCanAct = awaitingFinanceIssue || discrepancy;
+  const shippingReadyToDispatch = readyForFinance || readyToShip;
+  const shippingCanAssignDriver = inProduction || shippingReadyToDispatch;
 
   const weighedCount = order.items.filter((i) => i.producedWeight !== null).length;
   const allItemsWeighed = inProduction && weighedCount === order.items.length;
@@ -400,7 +405,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     if (discrepancy) {
       return { text: 'در انتظار تایید مجدد (اصلاح وزن)', className: 'text-amber-700' };
     }
-    if (readyForFinance) {
+    if (awaitingFinanceIssue) {
       return { text: 'در انتظار صدور فاکتور', className: 'text-[#0f5864]' };
     }
     if (financeApproved) {
@@ -489,7 +494,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           </div>
         )}
 
-        {department === 'finance' && readyForFinance && (
+        {department === 'finance' && awaitingFinanceIssue && (
           <div className="px-4 sm:px-5 py-2.5 bg-[#0f5864] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0">
             <span className="inline-flex items-center gap-2">
               <Zap className="w-4 h-4 shrink-0" />
@@ -501,28 +506,41 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           </div>
         )}
 
-        {department === 'shipping' && readyToShip && (
+        {department === 'shipping' && shippingReadyToDispatch && (
           <div className="px-4 sm:px-5 py-2.5 bg-[#0f5864] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0">
             <span className="inline-flex items-center gap-2">
               <Zap className="w-4 h-4 shrink-0" />
-              اولویت ارسال — آماده تخصیص راننده و خروج
+              اولویت ارسال — تایید تولید انجام شد · آماده تایید وزن و ارسال به راننده
             </span>
             <span className="opacity-95 font-medium">بازه {order.deliverySlot}</span>
           </div>
         )}
 
-        {department === 'shipping' &&
-          (inProduction || readyForFinance || discrepancy) && (
-            <div className="px-4 sm:px-5 py-2.5 bg-slate-700 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0">
-              <span className="inline-flex items-center gap-2">
-                <Lock className="w-4 h-4 shrink-0" />
-                حالت فقط مشاهده — این سفارش هنوز توسط واحد صدور فاکتور تایید نشده است
-              </span>
-              <span className="opacity-90 font-medium">
-                {getStatusLabel(order.status)}
-              </span>
-            </div>
-          )}
+        {department === 'shipping' && inProduction && (
+          <div className="px-4 sm:px-5 py-2.5 bg-amber-600 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0">
+            <span className="inline-flex items-center gap-2">
+              <Truck className="w-4 h-4 shrink-0" />
+              در حال تولید — امکان تعیین راننده فعال است؛ تایید وزن و ارسال پس از تایید نهایی تولید فعال می‌شود
+            </span>
+            <span className="opacity-95 font-medium">
+              {getStatusLabel(order.status)}
+            </span>
+          </div>
+        )}
+
+        {department === 'shipping' && (pendingManagement || discrepancy) && (
+          <div className="px-4 sm:px-5 py-2.5 bg-slate-700 text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold shrink-0">
+            <span className="inline-flex items-center gap-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              {discrepancy
+                ? 'حالت فقط مشاهده — مغایرت وزن در حال بررسی توسط واحد صدور فاکتور است'
+                : 'حالت فقط مشاهده — این سفارش هنوز به بخش تولید وارد نشده است'}
+            </span>
+            <span className="opacity-90 font-medium">
+              {getStatusLabel(order.status)}
+            </span>
+          </div>
+        )}
 
         {/* Modal Header */}
         <div
@@ -1976,17 +1994,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
               </div>
             )}
 
-            {(order.status === 'pending_management_approval' ||
-              order.status === 'in_production' ||
-              order.status === 'pending_finance_approval') && (
+            {order.status === 'pending_management_approval' && (
               <div className="px-4 sm:px-5 py-3.5 bg-slate-100 text-slate-800 border-t border-slate-200 text-xs sm:text-[13px] font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-modal-safe shrink-0">
                 <span className="inline-flex items-center gap-2">
                   <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-                  {order.status === 'pending_management_approval'
-                    ? 'فقط مشاهده — این سفارش در انتظار تایید مدیریت و سپس واحد صدور فاکتور است. تا زمان تایید صدور فاکتور امکان ثبت اقدام وجود ندارد.'
-                    : order.status === 'in_production'
-                      ? 'فقط مشاهده — این سفارش هنوز در بخش تولید است. پس از تکمیل تولید و تایید واحد صدور فاکتور، دکمه‌های اقدام بخش ارسال فعال می‌شوند.'
-                      : 'فقط مشاهده — این سفارش در انتظار تایید نهایی واحد صدور فاکتور است. پس از تایید، امکان تخصیص راننده و ثبت اقدام فعال می‌شود.'}
+                  فقط مشاهده — این سفارش در انتظار تایید مدیریت است. پس از ورود به بخش تولید می‌توانید راننده را مشخص کنید.
                 </span>
                 <button
                   type="button"
@@ -1998,7 +2010,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
               </div>
             )}
 
-            {readyToShip && (
+            {shippingCanAssignDriver && (
               <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col gap-3 pb-modal-safe shrink-0">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
                   <label
@@ -2028,7 +2040,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   </select>
                 </div>
 
-                {isSnappSelected && (
+                {inProduction && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900 flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      در حال حاضر فقط امکان تعیین راننده وجود دارد. سایر اقدامات (مغایرت وزن، تایید وزن و ارسال به راننده) پس از تایید نهایی تولید فعال می‌شوند.
+                    </span>
+                  </div>
+                )}
+
+                {shippingReadyToDispatch && isSnappSelected && (
                   <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-emerald-900">
                       <span>
@@ -2114,8 +2135,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 flex-wrap">
                   <button
                     type="button"
+                    disabled={inProduction}
                     onClick={() => onOpenDiscrepancy(order)}
-                    className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-500 hover:text-white transition-colors whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-400 hover:bg-amber-500 hover:text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                   >
                     <Scale className="w-4 h-4" />
                     مغایرت وزن / ارجاع
@@ -2123,13 +2145,23 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
                   <button
                     type="button"
+                    disabled={inProduction}
                     onClick={handleDeliveryClick}
-                    className="min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-sm sm:text-xs font-bold bg-[#0f5864] text-white hover:bg-[#0b434d] transition-colors whitespace-nowrap"
+                    className="min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-xl sm:rounded-md text-sm sm:text-xs font-bold bg-[#0f5864] text-white hover:bg-[#0b434d] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                   >
-                    <Truck className="w-4 h-4" />
-                    {isSnappSelected
-                      ? 'ثبت ارسال با اسنپ و ارسال به صدور فاکتور'
-                      : 'ثبت وزن و تحویل به راننده'}
+                    {inProduction ? (
+                      <>
+                        <Lock className="w-4 h-4" />
+                        در انتظار تایید نهایی تولید...
+                      </>
+                    ) : (
+                      <>
+                        <Truck className="w-4 h-4" />
+                        {isSnappSelected
+                          ? 'ثبت ارسال با اسنپ و ارسال به صدور فاکتور'
+                          : 'تایید وزن و ارسال به راننده'}
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

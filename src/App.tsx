@@ -41,6 +41,7 @@ import { LoginPage } from './components/pages/LoginPage';
 import { ManagementPage } from './components/pages/ManagementPage';
 import { ProductionPage } from './components/pages/ProductionPage';
 import { ProductPhotosPage } from './components/pages/ProductPhotosPage';
+import { ReturnsPage, isSharedReturnConfirmed } from './components/pages/ReturnsPage';
 import { SalesPage } from './components/pages/SalesPage';
 import { ShippingPage } from './components/pages/ShippingPage';
 import { SupplyManagementPage } from './components/pages/SupplyManagementPage';
@@ -113,6 +114,7 @@ export default function App() {
     submitReturn,
     submitDriverReturn,
     receiveReturnInShipping,
+    confirmSharedReturn,
     confirmReturnByDepartment,
     rejectOrder,
     saveCustomerLocation,
@@ -123,6 +125,7 @@ export default function App() {
     rejectDriverDocumentsInFinance,
     createOrder,
     createInPersonSale,
+    deleteRetailSale,
     resubmitInPersonSaleDocs,
     resubmitOrderToProduction,
     approveManagementOrder,
@@ -263,6 +266,8 @@ export default function App() {
     preselectedCustomer?: CustomerRecord | null;
   }>({ open: false, editingOrder: null, preselectedCustomer: null });
   const [inPersonSaleModalOpen, setInPersonSaleModalOpen] = useState(false);
+  const [inPersonPreselectedCustomer, setInPersonPreselectedCustomer] =
+    useState<CustomerRecord | null>(null);
   const [returnToSalesTarget, setReturnToSalesTarget] = useState<{
     order: Order;
     source: ReturnToSalesSource;
@@ -344,10 +349,12 @@ export default function App() {
 
     for (const order of orders) {
       // Strict visibility isolation:
-      // In-person sales appear ONLY in 'in_person_sales' and 'finance'
+      // In-person sales appear ONLY in 'in_person_sales' and (non-retail only) in 'finance'
       if (activePage === 'in_person_sales') {
         if (!order.isInPersonSale) continue;
-      } else if (activePage !== 'finance') {
+      } else if (activePage === 'finance') {
+        if (order.isRetailSale) continue;
+      } else {
         if (order.isInPersonSale) continue;
       }
 
@@ -371,6 +378,12 @@ export default function App() {
         if (order.status !== 'delivered' && !isDriverRet && !isPartialRet) {
           continue;
         }
+      }
+      if (
+        (activePage === 'production' || activePage === 'shipping') &&
+        order.status === 'returned'
+      ) {
+        continue;
       }
       if (
         activePage === 'production' &&
@@ -428,6 +441,17 @@ export default function App() {
     [dayOrders]
   );
 
+  const financeDayOrders = useMemo(
+    () => dayOrders.filter((order) => !order.isRetailSale),
+    [dayOrders]
+  );
+
+  const allRetailOrders = useMemo(
+    () =>
+      orders.filter((order) => Boolean(order.isInPersonSale && order.isRetailSale)),
+    [orders]
+  );
+
   // Persistent unresolved (تعیین تکلیف نشده) order counts per department across all dates.
   // Counts stay visible next to each department's icon until the order is actually resolved.
   const pendingCountsByDept = useMemo<Partial<Record<Department, number>>>(() => {
@@ -437,6 +461,7 @@ export default function App() {
     let production = 0;
     let finance = 0;
     let shipping = 0;
+    let returns = 0;
     let driver = 0;
 
     for (const order of orders) {
@@ -466,6 +491,7 @@ export default function App() {
         netDeliveredWeight > 0.001;
 
       if (order.isInPersonSale) {
+        if (order.isRetailSale) continue;
         // In-person sales needing photo retake
         if (
           order.driverDelivery?.financeRejected &&
@@ -493,12 +519,8 @@ export default function App() {
         management += 1;
       }
 
-      // 3. Production: orders in production OR returns awaiting Production confirmation
-      if (
-        order.status === 'in_production' ||
-        (isReturnVisibleToProdAndFinance &&
-          !(order.returnRecord?.confirmations.production.confirmed ?? false))
-      ) {
+      // 3. Production: orders in production only (returns live in the dedicated Returns page)
+      if (order.status === 'in_production') {
         production += 1;
       }
 
@@ -519,6 +541,7 @@ export default function App() {
 
       if (
         order.status === 'pending_finance_approval' ||
+        (order.status === 'delivered' && Boolean(order.financeInvoicePending)) ||
         order.status === 'finance_discrepancy_review' ||
         hasPendingDriverDocs ||
         hasPendingSnapp ||
@@ -527,13 +550,17 @@ export default function App() {
         finance += 1;
       }
 
-      // 5. Shipping: orders ready for driver/Snapp assignment OR returns awaiting Shipping receipt/confirm
+      // 5. Shipping: orders ready after Production (returns live in the dedicated Returns page)
       if (
         order.status === 'pending_shipping' ||
-        (order.status === 'returned' &&
-          !(order.returnRecord?.confirmations.shipping.confirmed ?? false))
+        order.status === 'pending_finance_approval'
       ) {
         shipping += 1;
+      }
+
+      // 5b. Shared Returns page (Production or Shipping): pending unconfirmed returns
+      if (order.status === 'returned' && !isSharedReturnConfirmed(order)) {
+        returns += 1;
       }
 
       // 6. Company Drivers: handed-off orders (excluding Snapp) or partial returns
@@ -562,6 +589,7 @@ export default function App() {
       supply_management,
       finance,
       shipping,
+      returns,
       driver,
     };
   }, [orders, inventoryItems]);
@@ -902,7 +930,8 @@ export default function App() {
             activePage !== 'users' &&
             activePage !== 'customers' &&
             activePage !== 'product_photos' &&
-            activePage !== 'inventory' && (
+            activePage !== 'inventory' &&
+            activePage !== 'returns' && (
             <DailyCalendarBar
               days={weekDays}
               selectedDateKey={selectedDateKey}
@@ -945,10 +974,40 @@ export default function App() {
           {canAccessActivePage && activePage === 'in_person_sales' && (
             <InPersonSalesPage
               orders={inPersonDayOrders}
+              allRetailOrders={allRetailOrders}
+              customers={customers}
+              inventoryItems={inventoryItems}
+              selectedDateKey={selectedDateKey}
               printingOrderId={printingOrderId}
               onPrintAll={handlePrintAll}
               onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
-              onOpenNewSale={() => setInPersonSaleModalOpen(true)}
+              onOpenNewSale={() => {
+                setInPersonPreselectedCustomer(null);
+                setInPersonSaleModalOpen(true);
+              }}
+              onOpenNewSaleForCustomer={(cust) => {
+                setInPersonPreselectedCustomer(cust);
+                setInPersonSaleModalOpen(true);
+              }}
+              onCreateRetailSale={(input) => {
+                createInPersonSale({ ...input, isRetailSale: true });
+                const exhaustedEmergencyItems = recordEmergencyProductSales(
+                  input.items.map((it) => ({
+                    productName: it.productName,
+                    weightKg: it.weight,
+                  })),
+                  currentUser?.fullName ?? 'امیر مرادصالح'
+                );
+                if (exhaustedEmergencyItems.length > 0) {
+                  pushToast(
+                    'سهمیه فروش اورژانسی تکمیل شد',
+                    `مقدار فروش اورژانسی ${exhaustedEmergencyItems.join('، ')} به پایان رسید و از نوار فروش اورژانسی حذف شد.`,
+                    'فروش اورژانسی',
+                    'info'
+                  );
+                }
+              }}
+              onDeleteRetailSale={deleteRetailSale}
             />
           )}
 
@@ -1048,7 +1107,7 @@ export default function App() {
 
           {canAccessActivePage && activePage === 'finance' && (
             <FinancePage
-              orders={dayOrders}
+              orders={financeDayOrders}
               printingOrderId={printingOrderId}
               access={userAccessHelpers}
               onPrintAll={handlePrintAll}
@@ -1064,7 +1123,49 @@ export default function App() {
               printingOrderId={printingOrderId}
               access={userAccessHelpers}
               onPrintAll={handlePrintAll}
-              onSelectOrder={(orderId) => setSelectedOrderId(orderId)}
+              onPrintSingle={handlePrintSingle}
+              onSelectDriver={setOrderDriver}
+              onSubmitDelivery={submitDelivery}
+              onSubmitSnappDelivery={submitSnappDelivery}
+              onSubmitDiscrepancy={submitDiscrepancy}
+              onOpenReturn={(order) => setReturnOrder(order)}
+              onOpenShippingReturnReceive={(order) =>
+                setShippingReturnReceiveOrder(order)
+              }
+              onConfirmReturn={confirmReturnByDepartment}
+              onDriverMissingWarning={handleDriverMissingWarning}
+              onCallCustomer={handleCallCustomer}
+            />
+          )}
+
+          {canAccessActivePage && activePage === 'returns' && (
+            <ReturnsPage
+              orders={orders.filter((o) => !o.isInPersonSale)}
+              printingOrderId={printingOrderId}
+              currentUserName={currentUser?.fullName ?? 'کاربر سامانه'}
+              currentUserDept={
+                currentUserGroup?.id === 'group-production' ||
+                (userAccessHelpers.canView('section_production') &&
+                  !userAccessHelpers.canView('section_shipping'))
+                  ? 'production'
+                  : 'shipping'
+              }
+              onPrintAll={handlePrintAll}
+              onPrintSingle={handlePrintSingle}
+              onConfirmSharedReturn={(orderId) =>
+                confirmSharedReturn(
+                  orderId,
+                  currentUser?.fullName ?? 'کاربر سامانه',
+                  currentUserGroup?.id === 'group-production' ||
+                    (userAccessHelpers.canView('section_production') &&
+                      !userAccessHelpers.canView('section_shipping'))
+                    ? 'production'
+                    : 'shipping'
+                )
+              }
+              onOpenReceiveReturnModal={(order) =>
+                setShippingReturnReceiveOrder(order)
+              }
             />
           )}
 
@@ -1337,10 +1438,11 @@ export default function App() {
       {/* Toasts */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Main Order Detail & Action Popup Modal (Sales / Management / Production / Finance / Shipping) */}
+      {/* Main Order Detail & Action Popup Modal (Sales / Management / Production / Finance; Shipping uses inline accordion) */}
       {(activePage === 'sales' ||
         activePage === 'management' ||
-        activeWorkflowDept !== null) && (
+        activePage === 'production' ||
+        activePage === 'finance') && (
         <OrderDetailModal
           order={selectedOrder}
           department={
@@ -1541,10 +1643,18 @@ export default function App() {
         onClose={() => setShippingReturnReceiveOrder(null)}
         onSubmit={(shippingWeights, shippingNote) => {
           if (shippingReturnReceiveOrder) {
+            const dept: 'production' | 'shipping' =
+              currentUserGroup?.id === 'group-production' ||
+              (userAccessHelpers.canView('section_production') &&
+                !userAccessHelpers.canView('section_shipping'))
+                ? 'production'
+                : 'shipping';
             receiveReturnInShipping(
               shippingReturnReceiveOrder.id,
               shippingWeights,
-              shippingNote
+              shippingNote,
+              currentUser?.fullName ?? 'کاربر سامانه',
+              dept
             );
           }
         }}
@@ -1632,9 +1742,94 @@ export default function App() {
         defaultDateKey={selectedDateKey}
         weekDays={weekDays}
         inventoryItems={inventoryItems}
-        onClose={() => setInPersonSaleModalOpen(false)}
+        customers={customers}
+        preselectedCustomer={inPersonPreselectedCustomer}
+        onClose={() => {
+          setInPersonSaleModalOpen(false);
+          setInPersonPreselectedCustomer(null);
+        }}
         onCreateSale={(input) => {
-          createInPersonSale(input);
+          let linkedCustomerId = input.customerId;
+          let addedNewCustomerName: string | null = null;
+
+          if (!input.isRetailSale) {
+            const normText = (s: string) =>
+              s
+                .trim()
+                .toLowerCase()
+                .replace(/ي/g, 'ی')
+                .replace(/ك/g, 'ک')
+                .replace(/\u200c/g, ' ')
+                .replace(/\s+/g, ' ');
+            const normDigits = (s: string) =>
+              s
+                .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+                .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+                .replace(/\D/g, '');
+
+            const targetName = normText(input.customerName);
+            const targetPhone = normDigits(input.customerPhone ?? '');
+
+            const existingCustomer =
+              (linkedCustomerId
+                ? customers.find((c) => c.id === linkedCustomerId)
+                : undefined) ??
+              customers.find((c) => {
+                if (targetName && normText(c.name) === targetName) return true;
+                if (
+                  targetPhone.length >= 7 &&
+                  c.contacts.some(
+                    (cnt) => normDigits(cnt.phone) === targetPhone
+                  )
+                ) {
+                  return true;
+                }
+                return false;
+              });
+
+            if (existingCustomer) {
+              linkedCustomerId = existingCustomer.id;
+            } else {
+              const createdCustomer = createCustomer({
+                name: input.customerName.trim(),
+                managerName: input.customerName.trim(),
+                businessType: 'مشتری حضوری',
+                relationshipType: 'customer',
+                province: 'تهران',
+                city: 'تهران',
+                address: 'خرید حضوری',
+                phone: input.customerPhone?.trim() || '',
+                salesRep: currentUser?.fullName || 'امیر مرادصالح',
+                crmRep: '—',
+                standing: 'green',
+                credit: {
+                  paymentMode: 'cash',
+                  creditLimitRial: 0,
+                  usedCreditRial: 0,
+                  creditTermDays: 0,
+                  daysRemaining: null,
+                },
+                notes: 'ثبت‌شده به‌صورت خودکار از بخش فروش حضوری',
+              });
+              linkedCustomerId = createdCustomer.id;
+              addedNewCustomerName = createdCustomer.name;
+            }
+          }
+
+          createInPersonSale({
+            ...input,
+            customerId: linkedCustomerId,
+          });
+
+          if (addedNewCustomerName) {
+            pushToast(
+              'طرف حساب جدید ذخیره شد',
+              `«${addedNewCustomerName}» به لیست طرف حساب‌ها اضافه شد تا در سفارش‌های بعدی قابل جستجو و انتخاب باشد.`,
+              'لیست طرف حساب‌ها',
+              'info'
+            );
+          }
+
           const exhaustedEmergencyItems = recordEmergencyProductSales(
             input.items.map((it) => ({
               productName: it.productName,

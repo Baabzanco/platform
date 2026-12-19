@@ -9,6 +9,7 @@ export type Department =
   | 'supply_management'
   | 'finance'
   | 'shipping'
+  | 'returns'
   | 'driver'
   | 'access'
   | 'users'
@@ -102,6 +103,13 @@ export interface ReturnItemEntry {
   totalRial?: number;
 }
 
+export interface SharedReturnConfirmation {
+  confirmed: boolean;
+  confirmedBy?: string;
+  confirmedByDept?: 'production' | 'shipping';
+  confirmedAt?: string;
+}
+
 export interface ReturnRecord {
   initiatedBy?: 'driver' | 'shipping';
   driverName?: string;
@@ -113,6 +121,7 @@ export interface ReturnRecord {
   shippingReceivedAt?: string;
   shippingNote?: string;
   confirmations: Record<WorkflowDepartment, ReturnDepartmentConfirmation>;
+  sharedConfirmation?: SharedReturnConfirmation;
 }
 
 export interface UploadedDocumentPhoto {
@@ -191,7 +200,9 @@ export interface Order {
   lastActionAt: number;
   fulfillmentType?: OrderFulfillmentType;
   isInPersonSale?: boolean;
+  isRetailSale?: boolean;
   inPersonPaymentMethod?: string;
+  financeInvoicePending?: boolean;
 }
 
 export interface CreateOrderItemInput {
@@ -217,11 +228,13 @@ export interface CreateOrderInput {
 }
 
 export interface CreateInPersonSaleInput {
+  customerId?: string;
   customerName: string;
   customerPhone?: string;
   paymentMethod: string;
   deliveryDate: string;
   notes?: string;
+  isRetailSale?: boolean;
   invoicePhoto?: UploadedDocumentPhoto;
   paymentReceiptPhoto?: UploadedDocumentPhoto;
   items: Array<{

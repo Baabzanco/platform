@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { PRODUCT_CATALOG } from '../../data/initialOrders';
+import { CustomerRecord } from '../../types/customer';
 import { InventoryItem } from '../../types/inventory';
 import {
   CreateInPersonSaleInput,
@@ -41,6 +42,8 @@ interface NewInPersonSaleModalProps {
   defaultDateKey: string;
   weekDays?: CalendarDayInfo[];
   inventoryItems?: InventoryItem[];
+  customers?: CustomerRecord[];
+  preselectedCustomer?: CustomerRecord | null;
   onClose: () => void;
   onCreateSale: (input: CreateInPersonSaleInput) => void;
 }
@@ -68,6 +71,13 @@ function normalizePersianSearch(text: string): string {
     .replace(/ك/g, 'ک')
     .replace(/\u200c/g, ' ')
     .replace(/\s+/g, ' ');
+}
+
+function normalizePhoneDigits(value: string): string {
+  return value
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/\D/g, '');
 }
 
 function formatKgFa(val: number): string {
@@ -367,12 +377,19 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
   open,
   defaultDateKey,
   inventoryItems = [],
+  customers = [],
+  preselectedCustomer = null,
   onClose,
   onCreateSale,
 }) => {
   const invoiceInputRef = useRef<HTMLInputElement>(null);
   const receiptInputRef = useRef<HTMLInputElement>(null);
+  const customerDropdownRef = useRef<HTMLDivElement>(null);
 
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | undefined>(
+    undefined
+  );
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
@@ -442,8 +459,16 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setCustomerName('');
-    setCustomerPhone('');
+    if (preselectedCustomer) {
+      setSelectedCustomerId(preselectedCustomer.id);
+      setCustomerName(preselectedCustomer.name);
+      setCustomerPhone(preselectedCustomer.contacts[0]?.phone || '');
+    } else {
+      setSelectedCustomerId(undefined);
+      setCustomerName('');
+      setCustomerPhone('');
+    }
+    setCustomerDropdownOpen(false);
     setPaymentMethod('');
     setItems([]);
     setCatalogPickerOpen(false);
@@ -453,7 +478,64 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     setUploadError('');
     setError('');
     setPreviewPhoto(null);
-  }, [open, defaultDateKey]);
+  }, [open, defaultDateKey, preselectedCustomer]);
+
+  useEffect(() => {
+    if (!customerDropdownOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        customerDropdownRef.current &&
+        !customerDropdownRef.current.contains(e.target as Node)
+      ) {
+        setCustomerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [customerDropdownOpen]);
+
+  const matchingCustomers = useMemo(() => {
+    const q = normalizePersianSearch(customerName);
+    const qDigits = normalizePhoneDigits(customerName);
+    const list = !q
+      ? customers
+      : customers.filter((c) => {
+          const nameMatch = normalizePersianSearch(c.name).includes(q);
+          const mgrMatch = normalizePersianSearch(c.managerName).includes(q);
+          const codeMatch = c.accountCode.includes(qDigits || q);
+          const phoneMatch =
+            Boolean(qDigits) &&
+            c.contacts.some((cnt) =>
+              normalizePhoneDigits(cnt.phone).includes(qDigits)
+            );
+          return nameMatch || mgrMatch || codeMatch || phoneMatch;
+        });
+    return list.slice(0, 8);
+  }, [customers, customerName]);
+
+  const matchedExistingCustomer = useMemo(() => {
+    if (selectedCustomerId) {
+      return customers.find((c) => c.id === selectedCustomerId) ?? null;
+    }
+    const normName = normalizePersianSearch(customerName);
+    const digits = normalizePhoneDigits(customerPhone);
+    if (!normName && !digits) return null;
+    return (
+      customers.find((c) => {
+        if (normName && normalizePersianSearch(c.name) === normName) return true;
+        if (
+          digits &&
+          digits.length >= 7 &&
+          c.contacts.some(
+            (cnt) => normalizePhoneDigits(cnt.phone) === digits
+          )
+        ) {
+          return true;
+        }
+        return false;
+      }) ?? null
+    );
+  }, [customers, selectedCustomerId, customerName, customerPhone]);
 
   useEffect(() => {
     if (!open || catalogPickerOpen) return;
@@ -656,6 +738,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
     }
 
     onCreateSale({
+      customerId: matchedExistingCustomer?.id ?? selectedCustomerId,
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || undefined,
       paymentMethod: paymentMethod.trim(),
@@ -721,7 +804,7 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
               <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
                 <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 inline-flex items-center gap-1.5">
                   <User className="w-4 h-4 text-[#0f5864]" />
-                  ۱. مشخصات مشتری و نحوه خرید (ثبت دستی)
+                  ۱. مشخصات مشتری / طرف حساب و نحوه خرید
                 </h3>
                 <span className="text-[11px] text-slate-500">
                   موارد ستاره‌دار الزامی است
@@ -729,24 +812,120 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
+                <div ref={customerDropdownRef} className="relative">
                   <label
                     htmlFor="inperson-customer-name"
                     className="block text-xs font-bold text-slate-700 mb-1.5"
                   >
-                    نام مشتری (دستی) <span className="text-red-600">*</span>
+                    نام مشتری / جستجو در طرف حساب‌ها{' '}
+                    <span className="text-red-600">*</span>
                   </label>
-                  <input
-                    id="inperson-customer-name"
-                    type="text"
-                    value={customerName}
-                    onChange={(e) => {
-                      setCustomerName(e.target.value);
-                      setError('');
-                    }}
-                    placeholder="مثلاً: آقای رضایی یا رستوران ..."
-                    className="w-full h-11 sm:h-10 px-3.5 text-sm sm:text-xs bg-white border border-slate-300 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f5864]/20 focus:border-[#0f5864]"
-                  />
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="inperson-customer-name"
+                      type="text"
+                      value={customerName}
+                      onFocus={() => setCustomerDropdownOpen(true)}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        setSelectedCustomerId(undefined);
+                        setCustomerDropdownOpen(true);
+                        setError('');
+                      }}
+                      placeholder="نام یا شماره مشتری را وارد یا جستجو کنید..."
+                      className="w-full h-11 sm:h-10 pr-9 pl-8 text-sm sm:text-xs bg-white border border-slate-300 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f5864]/20 focus:border-[#0f5864]"
+                    />
+                    {customerName && (
+                      <button
+                        type="button"
+                        aria-label="پاک کردن نام مشتری"
+                        onClick={() => {
+                          setCustomerName('');
+                          setCustomerPhone('');
+                          setSelectedCustomerId(undefined);
+                          setCustomerDropdownOpen(true);
+                        }}
+                        className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 absolute left-2 top-1/2 -translate-y-1/2"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {customerDropdownOpen && matchingCustomers.length > 0 && (
+                    <div className="absolute z-30 mt-1 w-full max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl py-1">
+                      <div className="px-3 py-1 text-[10px] font-bold text-slate-400 border-b border-slate-100">
+                        انتخاب از لیست طرف حساب‌ها (سفارش مجدد)
+                      </div>
+                      {matchingCustomers.map((cust) => {
+                        const phone = cust.contacts[0]?.phone || '';
+                        const isPicked = matchedExistingCustomer?.id === cust.id;
+                        return (
+                          <button
+                            key={cust.id}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setSelectedCustomerId(cust.id);
+                              setCustomerName(cust.name);
+                              if (phone) setCustomerPhone(phone);
+                              setCustomerDropdownOpen(false);
+                              setError('');
+                            }}
+                            className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between gap-2 transition-colors ${
+                              isPicked
+                                ? 'bg-[#0f5864]/10 text-[#0f5864]'
+                                : 'text-slate-800 hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold truncate">{cust.name}</div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                کد حساب: {toPersianDigits(cust.accountCode)} ·{' '}
+                                {cust.businessType}
+                              </div>
+                            </div>
+                            {phone && (
+                              <span
+                                dir="ltr"
+                                className="tabular-nums text-[11px] font-semibold text-slate-600 shrink-0"
+                              >
+                                {phone}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {customerName.trim() && (
+                    <p
+                      className={`mt-1 text-[11px] font-medium flex items-center gap-1 ${
+                        matchedExistingCustomer
+                          ? 'text-emerald-700'
+                          : 'text-[#0f5864]'
+                      }`}
+                    >
+                      {matchedExistingCustomer ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            متصل به طرف حساب «{matchedExistingCustomer.name}» (کد{' '}
+                            {toPersianDigits(matchedExistingCustomer.accountCode)})
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            پس از ثبت سفارش، این شخص خودکار به لیست طرف حساب‌ها اضافه می‌شود.
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -755,7 +934,9 @@ export const NewInPersonSaleModal: React.FC<NewInPersonSaleModalProps> = ({
                     className="block text-xs font-bold text-slate-700 mb-1.5"
                   >
                     شماره تماس مشتری{' '}
-                    <span className="font-normal text-slate-400">(اختیاری)</span>
+                    <span className="font-normal text-slate-400">
+                      (برای ثبت در طرف حساب‌ها)
+                    </span>
                   </label>
                   <input
                     id="inperson-customer-phone"

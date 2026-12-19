@@ -60,10 +60,17 @@ function isReturnVisibleToFinance(order: Order): boolean {
   return order.status === 'returned' && !isAwaitingShippingReturn(order);
 }
 
+function isAwaitingFinanceInvoice(order: Order): boolean {
+  return (
+    order.status === 'pending_finance_approval' ||
+    (order.status === 'delivered' && Boolean(order.financeInvoicePending))
+  );
+}
+
 function isFinanceApproved(order: Order): boolean {
   return (
     order.status === 'pending_shipping' ||
-    order.status === 'delivered' ||
+    (order.status === 'delivered' && !order.financeInvoicePending) ||
     isAwaitingShippingReturn(order)
   );
 }
@@ -116,7 +123,7 @@ function isFinancePriority(order: Order): boolean {
     hasPendingDriverDocs(order) ||
     hasPendingSnappDelivery(order) ||
     order.status === 'finance_discrepancy_review' ||
-    order.status === 'pending_finance_approval'
+    isAwaitingFinanceInvoice(order)
   );
 }
 
@@ -124,7 +131,7 @@ function getFinanceSortRank(order: Order): number {
   if (isPendingReturnConfirmInFinance(order)) return 0;
   if (hasPendingDriverDocs(order) || hasPendingSnappDelivery(order)) return 1;
   if (order.status === 'finance_discrepancy_review') return 2;
-  if (order.status === 'pending_finance_approval') return 3;
+  if (isAwaitingFinanceInvoice(order)) return 3;
   if (hasRejectedDriverDocsAwaitingRetake(order)) return 4;
   if (isWaitingProd(order)) return 5;
   if (order.status === 'pending_management_approval') return 6;
@@ -156,7 +163,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
               order.driverDelivery?.financeRejected
           )) ||
         (filter === 'waiting_prod' && isWaitingProd(order)) ||
-        (filter === 'ready' && order.status === 'pending_finance_approval') ||
+        (filter === 'ready' && isAwaitingFinanceInvoice(order)) ||
         (filter === 'discrepancy' &&
           order.status === 'finance_discrepancy_review') ||
         (filter === 'approved' && isFinanceApproved(order)) ||
@@ -310,7 +317,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
     if (order.status === 'finance_discrepancy_review') {
       return { text: 'در انتظار تایید مجدد (اصلاح وزن)', className: 'text-amber-700' };
     }
-    if (order.status === 'pending_finance_approval') {
+    if (isAwaitingFinanceInvoice(order)) {
       return { text: 'در انتظار صدور فاکتور', className: 'text-[#0f5864]' };
     }
     if (isFinanceApproved(order)) {
@@ -419,7 +426,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
             const pendingSnapp = hasPendingSnappDelivery(order);
             const rejectedDriverDocs = hasRejectedDriverDocsAwaitingRetake(order);
             const discrepancy = order.status === 'finance_discrepancy_review';
-            const readyForApproval = order.status === 'pending_finance_approval';
+            const readyForApproval = isAwaitingFinanceInvoice(order);
             const approved = isFinanceApproved(order);
             const statusInfo = getFinanceStatusDisplay(order);
             const orderTotal = calculateOrderTotal(order);

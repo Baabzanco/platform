@@ -552,32 +552,44 @@ export function useOrderStore() {
       setOrders((prev) =>
         prev.map((order) =>
           order.id === orderId
-            ? { ...order, status: 'pending_finance_approval', lastActionAt: now }
+            ? {
+                ...order,
+                status: 'pending_finance_approval',
+                financeInvoicePending: true,
+                lastActionAt: now,
+              }
             : order
         )
       );
 
       const title = `اتمام تولید — سفارش ${target.code}`;
-      const message = `تولید و توزین سفارش ${target.code} تکمیل شد و جهت بررسی و صدور فاکتور در بالای صف بخش صدور فاکتور قرار گرفت.`;
-      pushToast(title, message, 'ارسال به بخش صدور فاکتور', 'success');
+      const message = `تولید و توزین سفارش ${target.code} تکمیل شد و اکنون برای تایید وزن و ارسال به راننده در بخش ارسال و صدور فاکتور در بخش مالی فعال است.`;
+      pushToast(title, message, 'ارسال به بخش ارسال و صدور فاکتور', 'success');
       queueDeptNotification('finance', title, message, 'info');
+      queueDeptNotification('shipping', title, message, 'info');
     },
     [orders, pushToast, queueDeptNotification]
   );
 
-  // 4. Invoice Issuance: approve (or re-approve after discrepancy) and unlock Shipping
+  // 4. Invoice Issuance: approve (or re-approve after discrepancy)
   const approveFinance = useCallback(
     (orderId: string) => {
       const target = orders.find((o) => o.id === orderId);
       if (!target) return;
 
       const wasDiscrepancy = target.status === 'finance_discrepancy_review';
+      const alreadyDelivered = target.status === 'delivered';
       const now = Date.now();
 
       setOrders((prev) =>
         prev.map((order) =>
           order.id === orderId
-            ? { ...order, status: 'pending_shipping', lastActionAt: now }
+            ? {
+                ...order,
+                status: alreadyDelivered ? 'delivered' : 'pending_shipping',
+                financeInvoicePending: false,
+                lastActionAt: now,
+              }
             : order
         )
       );
@@ -585,28 +597,40 @@ export function useOrderStore() {
       const title = wasDiscrepancy
         ? `تایید مجدد فاکتور اصلاحی — سفارش ${target.code}`
         : `صدور فاکتور تایید شد — سفارش ${target.code}`;
-      const message = wasDiscrepancy
-        ? `فاکتور اصلاحی سفارش ${target.code} توسط بخش صدور فاکتور تایید شد و در بالای صف بخش ارسال قرار گرفت.`
-        : `فاکتور سفارش ${target.code} صادر و تایید شد و در بالای صف تخصیص راننده بخش ارسال قرار گرفت.`;
+      const message = alreadyDelivered
+        ? `فاکتور سفارش ${target.code} که پیش‌تر به راننده تحویل داده شده بود صادر و تایید شد.`
+        : wasDiscrepancy
+          ? `فاکتور اصلاحی سفارش ${target.code} توسط بخش صدور فاکتور تایید شد و در بالای صف بخش ارسال قرار گرفت.`
+          : `فاکتور سفارش ${target.code} صادر و تایید شد و در بالای صف تخصیص راننده بخش ارسال قرار گرفت.`;
 
-      pushToast(title, message, 'ارسال به بخش ارسال', 'success');
-      queueDeptNotification('shipping', title, message, 'info');
+      pushToast(
+        title,
+        message,
+        alreadyDelivered ? 'صدور فاکتور تکمیل شد' : 'ارسال به بخش ارسال',
+        'success'
+      );
+      if (!alreadyDelivered) {
+        queueDeptNotification('shipping', title, message, 'info');
+      }
     },
     [orders, pushToast, queueDeptNotification]
   );
 
-  // 5. Shipping: select driver (only allowed after Finance approves order for Shipping)
+  // 5. Shipping: select driver (allowed once order enters Production or is ready to ship)
   const setOrderDriver = useCallback((orderId: string, driverName: string) => {
     setOrders((prev) =>
       prev.map((order) =>
-        order.id === orderId && order.status === 'pending_shipping'
+        order.id === orderId &&
+        (order.status === 'in_production' ||
+          order.status === 'pending_finance_approval' ||
+          order.status === 'pending_shipping')
           ? { ...order, driverName }
           : order
       )
     );
   }, []);
 
-  // 6. Shipping: submit weight discrepancy back to Invoice Issuance
+  // 6. Shipping: submit weight discrepancy back to Invoice Issuance (allowed after Production finalizes)
   const submitDiscrepancy = useCallback(
     (
       orderId: string,
@@ -614,7 +638,13 @@ export function useOrderStore() {
       note: string
     ) => {
       const target = orders.find((o) => o.id === orderId);
-      if (!target || target.status !== 'pending_shipping') return;
+      if (
+        !target ||
+        (target.status !== 'pending_shipping' &&
+          target.status !== 'pending_finance_approval')
+      ) {
+        return;
+      }
 
       const changes: Array<{ productName: string; oldWeight: number; newWeight: number }> = [];
       const now = Date.now();
@@ -663,12 +693,19 @@ export function useOrderStore() {
     [orders, pushToast, queueDeptNotification]
   );
 
-  // 7. Shipping: record final delivered weights and hand over to driver
+  // 7. Shipping: record final delivered weights and hand over to driver (allowed after Production finalizes)
   const submitDelivery = useCallback(
     (orderId: string, deliveredWeights: Record<string, number>) => {
       const target = orders.find((o) => o.id === orderId);
-      if (!target || target.status !== 'pending_shipping') return;
+      if (
+        !target ||
+        (target.status !== 'pending_shipping' &&
+          target.status !== 'pending_finance_approval')
+      ) {
+        return;
+      }
 
+      const wasPendingFinance = target.status === 'pending_finance_approval';
       const now = Date.now();
       setOrders((prev) =>
         prev.map((order) => {
@@ -676,6 +713,9 @@ export function useOrderStore() {
           return {
             ...order,
             status: 'delivered',
+            financeInvoicePending: wasPendingFinance
+              ? true
+              : order.financeInvoicePending,
             lastActionAt: now,
             items: order.items.map((item) => ({
               ...item,
@@ -703,13 +743,20 @@ export function useOrderStore() {
   const submitSnappDelivery = useCallback(
     (orderId: string, input: SnappDeliveryInput) => {
       const target = orders.find((o) => o.id === orderId);
-      if (!target || target.status !== 'pending_shipping') return;
+      if (
+        !target ||
+        (target.status !== 'pending_shipping' &&
+          target.status !== 'pending_finance_approval')
+      ) {
+        return;
+      }
 
       const dispatchTime = input.dispatchTime.trim();
       const driverName = input.driverName.trim();
       const driverPhone = input.driverPhone.trim();
       if (!dispatchTime || !driverName || !driverPhone) return;
 
+      const wasPendingFinance = target.status === 'pending_finance_approval';
       const now = Date.now();
       const stamp = formatTimeStamp();
 
@@ -719,6 +766,9 @@ export function useOrderStore() {
           return {
             ...order,
             status: 'delivered',
+            financeInvoicePending: wasPendingFinance
+              ? true
+              : order.financeInvoicePending,
             driverName: SNAPP_DRIVER_NAME,
             lastActionAt: now,
             seenByDept: {
@@ -840,17 +890,19 @@ export function useOrderStore() {
               confirmations: {
                 production: { confirmed: false },
                 finance: { confirmed: false },
-                shipping: { confirmed: true, confirmedAt: stamp },
+                shipping: { confirmed: false },
               },
+              sharedConfirmation: { confirmed: false },
             },
           };
         })
       );
 
       const title = `اعلام مرجوعی سفارش ${target.code}`;
-      const message = `سفارش ${target.code} توسط بخش ارسال مرجوع شد و جهت تعیین‌تکلیف و تایید همزمان به تولید و صدور فاکتور اعلام گردید. علت: ${notes}`;
-      pushToast(title, message, 'ارسال به تولید و صدور فاکتور', 'danger');
+      const message = `سفارش ${target.code} مرجوع شد و در صفحه «مرجوعی‌ها» (مشترک تولید و ارسال) قرار گرفت. علت: ${notes}`;
+      pushToast(title, message, 'ثبت در صفحه مرجوعی‌ها', 'danger');
       queueDeptNotification('production', title, message, 'danger');
+      queueDeptNotification('shipping', title, message, 'danger');
       queueDeptNotification('finance', title, message, 'danger');
     },
     [orders, pushToast, queueDeptNotification]
@@ -942,18 +994,31 @@ export function useOrderStore() {
     [orders, pushToast, queueDeptNotification]
   );
 
-  // 8c. Shipping: receive returned cargo from driver, enter verified weights & confirm -> simultaneously notify Production & Finance
+  // 8c. Shared Returns (Production or Shipping): receive returned cargo from driver, enter verified weights & confirm once
   const receiveReturnInShipping = useCallback(
     (
       orderId: string,
       shippingWeights: Record<string, number>,
-      shippingNote: string
+      shippingNote: string,
+      confirmedByName?: string,
+      confirmedByDept: 'production' | 'shipping' = 'shipping'
     ) => {
       const target = orders.find((o) => o.id === orderId);
       if (!target || !target.returnRecord) return;
+      if (target.returnRecord.sharedConfirmation?.confirmed) {
+        pushToast(
+          'مرجوعی قبلاً تایید شده است',
+          `این مرجوعی قبلاً توسط ${target.returnRecord.sharedConfirmation.confirmedBy ?? 'کاربر دیگر'} تایید شده است.`,
+          'مرجوعی‌ها',
+          'warning'
+        );
+        return;
+      }
 
       const now = Date.now();
       const stamp = formatTimeStamp();
+      const verifierName =
+        confirmedByName?.trim() || DEPARTMENT_LABELS[confirmedByDept];
       const verifiedItems: ReturnItemEntry[] = [];
       let totalVerifiedKg = 0;
       let totalVerifiedRial = 0;
@@ -997,6 +1062,9 @@ export function useOrderStore() {
             return it.returnedWeight >= delivered;
           });
 
+          const financeAlreadyConfirmed =
+            order.returnRecord.confirmations.finance.confirmed;
+
           return {
             ...order,
             lastActionAt: now,
@@ -1004,13 +1072,22 @@ export function useOrderStore() {
             returnRecord: {
               ...order.returnRecord,
               scope: isFullOrder ? 'full_order' : 'partial',
-              stage: 'awaiting_prod_and_finance',
+              stage: financeAlreadyConfirmed
+                ? 'completed'
+                : 'awaiting_prod_and_finance',
               items: verifiedItems,
               shippingReceivedAt: stamp,
               shippingNote: shippingNote.trim() || undefined,
               confirmations: {
                 ...order.returnRecord.confirmations,
+                production: { confirmed: true, confirmedAt: stamp },
                 shipping: { confirmed: true, confirmedAt: stamp },
+              },
+              sharedConfirmation: {
+                confirmed: true,
+                confirmedBy: verifierName,
+                confirmedByDept,
+                confirmedAt: stamp,
               },
             },
           };
@@ -1020,16 +1097,85 @@ export function useOrderStore() {
       const hasDriverDocsReady = Boolean(
         target.driverDelivery?.sentToFinance && !target.driverDelivery?.financeVerified
       );
-      const title = `تایید دریافت مرجوعی در ارسال — سفارش ${target.code}`;
-      const baseMessage = `بخش ارسال بار مرجوعی سفارش ${target.code} را به وزن ${formatWeight(totalVerifiedKg)} (ارزش ${formatRial(totalVerifiedRial)}) از راننده تحویل گرفت و تایید کرد. مرجوعی همزمان به تولید و صدور فاکتور ارسال شد.`;
+      const deptLabel = confirmedByDept === 'production' ? 'تولید' : 'ارسال';
+      const title = `تایید مرجوعی توسط ${verifierName} — سفارش ${target.code}`;
+      const baseMessage = `مرجوعی سفارش ${target.code} به وزن ${formatWeight(totalVerifiedKg)} (ارزش ${formatRial(totalVerifiedRial)}) توسط ${verifierName} (${deptLabel}) تایید شد.`;
       const financeMessage = hasDriverDocsReady
         ? `${baseMessage} مدارک بار تحویل‌داده‌شده (عکس فاکتور و رسید) نیز برای بررسی در بخش صدور فاکتور آماده است.`
         : baseMessage;
-      pushToast(title, baseMessage, 'ارسال همزمان به تولید و صدور فاکتور', 'warning');
-      queueDeptNotification('production', title, baseMessage, 'danger');
+      pushToast(title, baseMessage, 'تایید نهایی مرجوعی', 'success');
       queueDeptNotification('finance', title, financeMessage, 'danger');
     },
     [orders, pushToast, queueDeptNotification]
+  );
+
+  // 8d. Shared Returns confirmation: either Production or Shipping confirms first, locking out the other
+  const confirmSharedReturn = useCallback(
+    (
+      orderId: string,
+      confirmedByName: string,
+      confirmedByDept: 'production' | 'shipping'
+    ) => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target || !target.returnRecord) return;
+      if (
+        target.returnRecord.sharedConfirmation?.confirmed ||
+        (target.returnRecord.confirmations.production.confirmed &&
+          target.returnRecord.confirmations.shipping.confirmed)
+      ) {
+        pushToast(
+          'مرجوعی قبلاً تایید شده است',
+          `این مرجوعی قبلاً توسط ${target.returnRecord.sharedConfirmation?.confirmedBy ?? 'کاربر دیگر'} تایید شده است.`,
+          'مرجوعی‌ها',
+          'warning'
+        );
+        return;
+      }
+
+      const now = Date.now();
+      const stamp = formatTimeStamp();
+      const verifierName =
+        confirmedByName.trim() || DEPARTMENT_LABELS[confirmedByDept];
+      const deptLabel = confirmedByDept === 'production' ? 'تولید' : 'ارسال';
+
+      const financeAlreadyConfirmed =
+        target.returnRecord.confirmations.finance.confirmed;
+
+      setOrders((prev) =>
+        prev.map((order) => {
+          if (order.id !== orderId || !order.returnRecord) return order;
+          return {
+            ...order,
+            lastActionAt: now,
+            returnRecord: {
+              ...order.returnRecord,
+              stage: financeAlreadyConfirmed
+                ? 'completed'
+                : 'awaiting_prod_and_finance',
+              confirmations: {
+                ...order.returnRecord.confirmations,
+                production: { confirmed: true, confirmedAt: stamp },
+                shipping: { confirmed: true, confirmedAt: stamp },
+              },
+              sharedConfirmation: {
+                confirmed: true,
+                confirmedBy: verifierName,
+                confirmedByDept,
+                confirmedAt: stamp,
+              },
+            },
+          };
+        })
+      );
+
+      pushToast(
+        `تایید مرجوعی — سفارش ${target.code}`,
+        `مرجوعی سفارش ${target.code} توسط ${verifierName} (${deptLabel}) تایید نهایی شد و برای واحد صدور فاکتور آماده بررسی است.`,
+        'مرجوعی‌ها',
+        'success'
+      );
+    },
+    [orders, pushToast]
   );
 
   // 9. Department confirms & records resolution of a returned order
@@ -1466,38 +1612,52 @@ export function useOrderStore() {
       const hh = toPersianDigits(String(nowDate.getHours()).padStart(2, '0'));
       const mm = toPersianDigits(String(nowDate.getMinutes()).padStart(2, '0'));
 
+      const isRetail = Boolean(input.isRetailSale);
+      const customerDisplayName = isRetail
+        ? input.customerName.trim() || 'مشتری خرده‌فروشی'
+        : input.customerName.trim();
+      const paymentLabel = isRetail
+        ? input.paymentMethod.trim() || 'خرده‌فروشی'
+        : input.paymentMethod.trim();
+
       const newOrder: Order = {
         id: orderId,
         code: nextCode,
-        deliverySlot: 'فروش حضوری',
-        customerName: input.customerName.trim(),
-        customerPhone: input.customerPhone?.trim() || '',
-        district: 'تحویل حضوری',
-        address: 'تحویل حضوری در محل واحد فروش',
+        deliverySlot: isRetail ? 'خرده‌فروشی' : 'فروش حضوری',
+        customerId: isRetail ? undefined : input.customerId,
+        customerName: customerDisplayName,
+        customerPhone: isRetail ? '' : input.customerPhone?.trim() || '',
+        district: isRetail ? 'خرده‌فروشی' : 'تحویل حضوری',
+        address: isRetail
+          ? 'فروش خرده‌فروشی حضوری'
+          : 'تحویل حضوری در محل واحد فروش',
         notes: input.notes?.trim() || '',
         callDurationSeconds: 0,
         status: 'delivered',
         isInPersonSale: true,
-        inPersonPaymentMethod: input.paymentMethod.trim(),
+        isRetailSale: isRetail,
+        inPersonPaymentMethod: paymentLabel,
         driverName: '',
         routeOrder: orders.filter((o) => o.deliveryDate === input.deliveryDate).length + 1,
         deliveryDate: input.deliveryDate,
         seenByDept: {
           production: true,
-          finance: false,
+          finance: isRetail,
           shipping: true,
         },
         createdAt: `${persianDate} - ${hh}:${mm}`,
         createdAtTimestamp: now,
         lastActionAt: now,
-        driverDelivery: {
-          invoicePhoto: input.invoicePhoto,
-          paymentReceiptPhoto: input.paymentReceiptPhoto,
-          completedAt: stamp,
-          sentToFinance: true,
-          financeVerified: false,
-          financeRejected: false,
-        },
+        driverDelivery: isRetail
+          ? undefined
+          : {
+              invoicePhoto: input.invoicePhoto,
+              paymentReceiptPhoto: input.paymentReceiptPhoto,
+              completedAt: stamp,
+              sentToFinance: true,
+              financeVerified: false,
+              financeRejected: false,
+            },
         items: input.items.map((item, idx) => ({
           id: `${orderId}-item-${idx + 1}`,
           productName: item.productName.trim(),
@@ -1522,17 +1682,40 @@ export function useOrderStore() {
         0
       );
 
-      const hasBothDocs = Boolean(input.invoicePhoto && input.paymentReceiptPhoto);
-      const title = `فروش حضوری جدید ثبت شد — سفارش ${nextCode}`;
-      const message = hasBothDocs
-        ? `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) به همراه عکس فاکتور و رسید جهت بررسی به بخش صدور فاکتور ارسال شد.`
-        : `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) ثبت و جهت بررسی به بخش صدور فاکتور ارسال شد.`;
-      pushToast(title, message, 'ارسال به صدور فاکتور', 'success');
-      queueDeptNotification('finance', title, message, 'success');
+      if (isRetail) {
+        const title = `فروش خرده‌فروشی ثبت شد — شماره ${nextCode}`;
+        const message = `${toPersianDigits(newOrder.items.length)} قلم کالا به وزن ${formatWeight(totalWeight)} و مبلغ ${formatRial(totalRial)} در گزارش خرده‌فروشی ثبت شد.`;
+        pushToast(title, message, 'خرده‌فروشی', 'success');
+      } else {
+        const hasBothDocs = Boolean(input.invoicePhoto && input.paymentReceiptPhoto);
+        const title = `فروش حضوری جدید ثبت شد — سفارش ${nextCode}`;
+        const message = hasBothDocs
+          ? `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) به همراه عکس فاکتور و رسید جهت بررسی به بخش صدور فاکتور ارسال شد.`
+          : `سفارش حضوری ${nextCode} برای «${newOrder.customerName}» (${formatWeight(totalWeight)} · ${formatRial(totalRial)} · نحوه خرید: ${newOrder.inPersonPaymentMethod}) ثبت و جهت بررسی به بخش صدور فاکتور ارسال شد.`;
+        pushToast(title, message, 'ارسال به صدور فاکتور', 'success');
+        queueDeptNotification('finance', title, message, 'success');
+      }
 
       return newOrder;
     },
     [orders, pushToast, queueDeptNotification]
+  );
+
+  const deleteRetailSale = useCallback(
+    (orderId: string) => {
+      const target = orders.find(
+        (o) => o.id === orderId && o.isInPersonSale && o.isRetailSale
+      );
+      if (!target) return;
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      pushToast(
+        `فروش خرده‌فروشی ${target.code} حذف شد`,
+        'این رکورد از لیست و گزارش مجموع فروش کالاها در خرده‌فروشی حذف گردید.',
+        'خرده‌فروشی',
+        'info'
+      );
+    },
+    [orders, pushToast]
   );
 
   // 15d. In-Person Sales: resubmit photos after Finance rejection
@@ -1647,6 +1830,7 @@ export function useOrderStore() {
     submitReturn,
     submitDriverReturn,
     receiveReturnInShipping,
+    confirmSharedReturn,
     confirmReturnByDepartment,
     rejectOrder,
     saveCustomerLocation,
@@ -1656,6 +1840,7 @@ export function useOrderStore() {
     verifyDriverDocumentsInFinance,
     rejectDriverDocumentsInFinance,
     createInPersonSale,
+    deleteRetailSale,
     resubmitInPersonSaleDocs,
     seedSampleSupplyOrders,
     resetDemoData,
