@@ -275,20 +275,69 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
     if (!containerRef.current) return;
     setIsExporting(true);
     try {
-      const canvas = await html2canvas(containerRef.current, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: theme === 'dark' ? '#072e35' : '#f8fafc',
-      });
-      const dataUrl = canvas.toDataURL('image/png');
-      const link = document.createElement('a');
-      link.download = `لیست_قیمت_پروتئین_گل_محمدی_${theme === 'dark' ? 'دارک' : 'لایت'}.png`;
-      link.href = dataUrl;
-      link.click();
+      const node = containerRef.current;
+      const clone = node.cloneNode(true) as HTMLElement;
+      clone.style.width = '800px';
+      clone.style.position = 'absolute';
+      clone.style.left = '-9999px';
+      clone.style.top = '0';
+      document.body.appendChild(clone);
+
+      const htmlContent = clone.outerHTML;
+      document.body.removeChild(clone);
+
+      const targetHeight = node.scrollHeight || 1400;
+      const svgString = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="800" height="${targetHeight}">
+          <foreignObject width="100%" height="100%">
+            <div xmlns="http://www.w3.org/1999/xhtml" style="direction: rtl; font-family: sans-serif;">
+              ${htmlContent}
+            </div>
+          </foreignObject>
+        </svg>
+      `;
+
+      const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1600; // 2x scale for crisp quality
+        canvas.height = targetHeight * 2;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setIsExporting(false);
+          alert('خطا در ایجاد بوم تصویر.');
+          return;
+        }
+
+        ctx.fillStyle = theme === 'dark' ? '#09353d' : '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const pngUrl = canvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.download = `لیست_قیمت_پروتئین_گل_محمدی_${theme === 'dark' ? 'دارک' : 'لایت'}.png`;
+        link.href = pngUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        setIsExporting(false);
+      };
+
+      img.onerror = (e) => {
+        console.error('SVG image load error:', e);
+        setIsExporting(false);
+        alert('خطا در تبدیل تصویر. لطفاً مجدداً تلاش کنید.');
+      };
+
+      img.src = url;
     } catch (err) {
-      console.error('Failed to export PNG:', err);
-    } finally {
+      console.error('PNG export failed:', err);
       setIsExporting(false);
+      alert('خطا در خروجی گرفتن تصویر.');
     }
   };
 
