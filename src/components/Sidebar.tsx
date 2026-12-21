@@ -66,6 +66,12 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
         shortLabel: 'طرف حساب‌ها',
         icon: Users,
       },
+      {
+        id: 'display_price_list',
+        label: 'لیست نمایشی قیمت',
+        shortLabel: 'لیست نمایشی',
+        icon: FileSpreadsheet,
+      },
     ],
   },
   {

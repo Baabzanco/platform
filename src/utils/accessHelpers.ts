@@ -59,6 +59,13 @@ export function canUserAccessDepartment(
         access.canView('section_training_videos')
       );
 
+    case 'display_price_list':
+      return (
+        access.canView('section_sales') ||
+        access.canView('section_production') ||
+        access.canView('section_management')
+      );
+
     default:
       return false;
   }

@@ -14,7 +14,8 @@ export type Department =
   | 'access'
   | 'users'
   | 'customers'
-  | 'product_photos';
+  | 'product_photos'
+  | 'display_price_list';
 
 export type WorkflowDepartment = 'production' | 'finance' | 'shipping';
 

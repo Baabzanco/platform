@@ -33,6 +33,7 @@ import {
 import { AccessControlPage } from './components/pages/AccessControlPage';
 import { CustomerProfilePage } from './components/pages/CustomerProfilePage';
 import { CustomersListPage } from './components/pages/CustomersListPage';
+import { DisplayPriceListPage } from './components/pages/DisplayPriceListPage';
 import { DriverPage } from './components/pages/DriverPage';
 import { FinancePage } from './components/pages/FinancePage';
 import { InPersonSalesPage } from './components/pages/InPersonSalesPage';
@@ -1057,6 +1058,10 @@ export default function App() {
               onDismissAnnouncement={dismissInventoryAnnouncement}
               onNotify={pushToast}
             />
+          )}
+
+          {canAccessActivePage && activePage === 'display_price_list' && (
+            <DisplayPriceListPage inventoryItems={inventoryItems} />
           )}
 
           {canAccessActivePage && activePage === 'supply_management' && (
