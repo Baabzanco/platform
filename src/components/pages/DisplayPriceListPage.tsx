@@ -5,15 +5,14 @@ import {
   Download,
   Moon,
   Search,
+  Settings,
   Sun,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
 import { PRODUCT_CATALOG } from '../../data/initialOrders';
 import { InventoryItem } from '../../types/inventory';
-import { processDocumentImageFile } from '../../utils/imageUpload';
 import { toPersianDigits } from '../../utils/jalaliCalendar';
 
 interface DisplayPriceListPageProps {
@@ -29,6 +28,7 @@ const STORAGE_KEY = 'gol_mohammadi_price_list_links_v1';
 const THEME_STORAGE_KEY = 'gol_mohammadi_price_list_theme_v1';
 const DARK_LOGO_KEY = 'gol_mohammadi_dark_logo_v1';
 const LIGHT_LOGO_KEY = 'gol_mohammadi_light_logo_v1';
+const SINGLE_PRICE_KEY = 'gol_mohammadi_single_price_items_v1';
 
 // Dataset definitions matching the attached price list images
 const SHEEP_CATEGORIES = [
@@ -150,8 +150,24 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
     }
   });
 
-  // Modal State for linking price cell to inventory / catalog
+  const [singlePriceItems, setSinglePriceItems] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(SINGLE_PRICE_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Modal State for linking price cell
   const [activeCellKey, setActiveCellKey] = useState<string | null>(null);
+  // Modal State for item configuration (single price toggle)
+  const [activeItemConfig, setActiveItemConfig] = useState<{
+    categoryIdx: number;
+    itemIdx: number;
+    itemName: string;
+  } | null>(null);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [customPriceInput, setCustomPriceInput] = useState('');
   const [isExporting, setIsExporting] = useState(false);
@@ -163,6 +179,14 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
       // ignore
     }
   }, [links]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SINGLE_PRICE_KEY, JSON.stringify(singlePriceItems));
+    } catch {
+      // ignore
+    }
+  }, [singlePriceItems]);
 
   useEffect(() => {
     try {
@@ -361,7 +385,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
             لیست نمایشی قیمت (ویژه اشتراک و خروجی تصویر)
           </h1>
           <span className="text-xs text-slate-500 hidden md:inline">
-            (با قابلیت آپلود لوگوی دارک و لایت)
+            (با قابلیت تنظیم اقلام تک‌نرخی و آپلود لوگو)
           </span>
         </div>
 
@@ -472,7 +496,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
           }`}
           style={{ minWidth: '800px' }}
         >
-          {/* Header Banner (Logo on Right, Date on Left swapped) */}
+          {/* Header Banner */}
           <div
             className={`rounded-2xl p-4 flex items-center justify-between border ${
               theme === 'dark'
@@ -553,8 +577,12 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                   {/* Items Table / List */}
                   <div className="flex flex-col gap-1.5">
                     {cat.items.map((item, itemIdx) => {
-                      const barheKey = `sheep_${catIdx}_${itemIdx}_barhe`;
-                      const doodandanKey = `sheep_${catIdx}_${itemIdx}_doodandan`;
+                      const itemKey = `sheep_${catIdx}_${itemIdx}`;
+                      const isSingle = Boolean(singlePriceItems[itemKey]);
+
+                      const barheKey = `${itemKey}_barhe`;
+                      const doodandanKey = `${itemKey}_doodandan`;
+                      const singleKey = `${itemKey}_single`;
 
                       const barhePrice = item.hasBarhe && item.defaultBarhe > 0
                         ? getResolvedPrice(barheKey, item.defaultBarhe)
@@ -562,6 +590,10 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                       const doodandanPrice = item.hasDoodandan && item.defaultDoodandan > 0
                         ? getResolvedPrice(doodandanKey, item.defaultDoodandan)
                         : null;
+                      const singlePrice = getResolvedPrice(
+                        singleKey,
+                        item.defaultBarhe > 0 ? item.defaultBarhe : item.defaultDoodandan
+                      );
 
                       return (
                         <div
@@ -572,51 +604,80 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                               : 'bg-white border-slate-300 text-slate-800'
                           }`}
                         >
-                          <span className="font-bold flex-1 text-right truncate">
-                            {item.name}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveItemConfig({
+                                categoryIdx: catIdx,
+                                itemIdx,
+                                itemName: item.name,
+                              })
+                            }
+                            title="کلیک برای تنظیمات تک‌نرخی"
+                            className="font-bold flex-1 text-right truncate hover:text-pink-300 transition-colors inline-flex items-center gap-1 group"
+                          >
+                            <span className="truncate">{item.name}</span>
+                            <Settings className="w-3 h-3 text-white/40 group-hover:text-pink-300 shrink-0" />
+                          </button>
 
-                          <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                            {/* Barhe Price Cell */}
-                            {item.hasBarhe ? (
+                          {isSingle ? (
+                            <div className="shrink-0 tabular-nums pr-1">
                               <button
                                 type="button"
-                                onClick={() => setActiveCellKey(barheKey)}
-                                title="کلیک برای تغییر یا اتصال قیمت بره"
-                                className={`w-14 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                                onClick={() => setActiveCellKey(singleKey)}
+                                title="کلیک برای تغییر قیمت تک‌نرخی"
+                                className={`w-[136px] h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
                                   theme === 'dark'
                                     ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
                                     : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
                                 }`}
                               >
-                                {barhePrice !== null && barhePrice > 0
-                                  ? toPersianDigits(barhePrice)
-                                  : '-'}
+                                {singlePrice > 0 ? toPersianDigits(singlePrice) : '-'}
                               </button>
-                            ) : (
-                              <span className="w-14 text-center text-slate-400">-</span>
-                            )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                              {/* Barhe Price Cell */}
+                              {item.hasBarhe ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveCellKey(barheKey)}
+                                  title="کلیک برای تغییر یا اتصال قیمت بره"
+                                  className={`w-14 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                                    theme === 'dark'
+                                      ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
+                                      : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
+                                  }`}
+                                >
+                                  {barhePrice !== null && barhePrice > 0
+                                    ? toPersianDigits(barhePrice)
+                                    : '-'}
+                                </button>
+                              ) : (
+                                <span className="w-14 text-center text-slate-400">-</span>
+                              )}
 
-                            {/* Doodandan Price Cell */}
-                            {item.hasDoodandan ? (
-                              <button
-                                type="button"
-                                onClick={() => setActiveCellKey(doodandanKey)}
-                                title="کلیک برای تغییر یا اتصال قیمت دودندان"
-                                className={`w-14 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
-                                  theme === 'dark'
-                                    ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
-                                    : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
-                                }`}
-                              >
-                                {doodandanPrice !== null && doodandanPrice > 0
-                                  ? toPersianDigits(doodandanPrice)
-                                  : '-'}
-                              </button>
-                            ) : (
-                              <span className="w-14 text-center text-slate-400">-</span>
-                            )}
-                          </div>
+                              {/* Doodandan Price Cell */}
+                              {item.hasDoodandan ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveCellKey(doodandanKey)}
+                                  title="کلیک برای تغییر یا اتصال قیمت دودندان"
+                                  className={`w-14 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                                    theme === 'dark'
+                                      ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
+                                      : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
+                                  }`}
+                                >
+                                  {doodandanPrice !== null && doodandanPrice > 0
+                                    ? toPersianDigits(doodandanPrice)
+                                    : '-'}
+                                </button>
+                              ) : (
+                                <span className="w-14 text-center text-slate-400">-</span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -741,6 +802,69 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Item Settings Modal (Single Price Toggle) */}
+      {activeItemConfig && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="no-print fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setActiveItemConfig(null)}
+        >
+          <div
+            className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#0f5864] text-white flex items-center justify-between">
+              <h3 className="text-sm font-bold">تنظیمات قلم کالا</h3>
+              <button
+                type="button"
+                onClick={() => setActiveItemConfig(null)}
+                aria-label="بستن مودال"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 flex flex-col gap-4">
+              <div className="font-bold text-slate-900 text-sm">
+                {activeItemConfig.itemName}
+              </div>
+
+              <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={Boolean(
+                    singlePriceItems[
+                      `sheep_${activeItemConfig.categoryIdx}_${activeItemConfig.itemIdx}`
+                    ]
+                  )}
+                  onChange={(e) => {
+                    const key = `sheep_${activeItemConfig.categoryIdx}_${activeItemConfig.itemIdx}`;
+                    setSinglePriceItems((prev) => ({
+                      ...prev,
+                      [key]: e.target.checked,
+                    }));
+                  }}
+                  className="w-4 h-4 text-[#0f5864] rounded border-slate-300 focus:ring-[#0f5864]"
+                />
+                <span className="text-xs font-bold text-slate-800">
+                  تک‌نرخی (فقط یک ستون قیمت واحد با عرض کشیده)
+                </span>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setActiveItemConfig(null)}
+                className="w-full py-2.5 rounded-xl bg-[#0f5864] text-white text-xs font-bold hover:bg-[#0b434d]"
+              >
+                تایید و بستن
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Item Linking Modal */}
       {activeCellKey && (
