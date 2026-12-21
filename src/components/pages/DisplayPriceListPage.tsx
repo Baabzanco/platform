@@ -240,19 +240,28 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
   const getResolvedPrice = (cellKey: string, defaultFallback: number): number => {
     const config = links[cellKey];
     if (!config) return defaultFallback;
+
     if (config.customPrice !== undefined && Number.isFinite(config.customPrice)) {
-      return config.customPrice;
+      return config.customPrice >= 100000
+        ? Math.round(config.customPrice / 10000)
+        : config.customPrice;
     }
+
     if (config.inventoryItemId) {
       const matchedInv = inventoryItems.find(
         (i) => i.id === config.inventoryItemId
       );
-      if (matchedInv) return matchedInv.price;
+      if (matchedInv) {
+        return Math.round(matchedInv.price / 10000);
+      }
     }
+
     const matchedCatalog = catalogPickerOptions.find(
       (c) => c.id === config.inventoryItemId || c.name === config.inventoryItemId
     );
-    if (matchedCatalog) return matchedCatalog.price;
+    if (matchedCatalog) {
+      return Math.round(matchedCatalog.price / 10000);
+    }
 
     return defaultFallback;
   };
