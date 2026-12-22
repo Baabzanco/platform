@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { PRODUCT_CATALOG } from '../../data/initialOrders';
 import { InventoryItem } from '../../types/inventory';
-import { toPersianDigits } from '../../utils/jalaliCalendar';
 
 interface DisplayPriceListPageProps {
   inventoryItems: InventoryItem[];
@@ -24,11 +23,46 @@ interface PriceLinkConfig {
   customPrice?: number;
 }
 
+type FontSizeOption = 's' | 'm' | 'x' | 'xl' | 'xxl';
+
+const FONT_SIZE_OPTIONS: Array<{
+  value: FontSizeOption;
+  label: string;
+  sublabel: string;
+  className: string;
+}> = [
+  { value: 's', label: 'S', sublabel: 'خیلی کوچک', className: 'text-[9px] leading-tight' },
+  { value: 'm', label: 'M', sublabel: 'کوچک', className: 'text-[10.5px] leading-tight' },
+  { value: 'x', label: 'X', sublabel: 'متوسط', className: 'text-xs leading-tight' },
+  { value: 'xl', label: 'XL', sublabel: 'بزرگ', className: 'text-[13.5px] leading-tight' },
+  { value: 'xxl', label: 'XXL', sublabel: 'خیلی بزرگ', className: 'text-[15px] leading-tight' },
+];
+
+const FONT_SIZE_CLASS_MAP: Record<FontSizeOption, string> = {
+  s: 'text-[9px] leading-tight',
+  m: 'text-[10.5px] leading-tight',
+  x: 'text-xs leading-tight',
+  xl: 'text-[13.5px] leading-tight',
+  xxl: 'text-[15px] leading-tight',
+};
+
+const toEnglishDigits = (input: string | number): string => {
+  const persian = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+  const arabic = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  let str = String(input);
+  for (let i = 0; i < 10; i++) {
+    str = str.replace(new RegExp(persian[i], 'g'), String(i));
+    str = str.replace(new RegExp(arabic[i], 'g'), String(i));
+  }
+  return str;
+};
+
 const STORAGE_KEY = 'gol_mohammadi_price_list_links_v1';
 const THEME_STORAGE_KEY = 'gol_mohammadi_price_list_theme_v1';
 const DARK_LOGO_KEY = 'gol_mohammadi_dark_logo_v1';
 const LIGHT_LOGO_KEY = 'gol_mohammadi_light_logo_v1';
 const SINGLE_PRICE_KEY = 'gol_mohammadi_single_price_items_v1';
+const FONT_SIZE_KEY = 'gol_mohammadi_item_font_sizes_v1';
 
 // Dataset definitions matching the attached price list images
 const SHEEP_CATEGORIES = [
@@ -54,8 +88,8 @@ const SHEEP_CATEGORIES = [
       { name: 'خرده بدن', hasBarhe: true, hasDoodandan: true, defaultBarhe: 970, defaultDoodandan: 0 },
       { name: 'شهله گوسفندی', hasBarhe: true, hasDoodandan: true, defaultBarhe: 720, defaultDoodandan: 0 },
       { name: 'راسته با استخوان', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2150, defaultDoodandan: 2010 },
-      { name: 'راسته ممتاز با دور ۲ تکه', hasBarhe: true, hasDoodandan: true, defaultBarhe: 3530, defaultDoodandan: 3370 },
-      { name: 'راسته مغز ۱ تکه', hasBarhe: true, hasDoodandan: true, defaultBarhe: 4260, defaultDoodandan: 4035 },
+      { name: 'راسته ممتاز با دور 2 تکه', hasBarhe: true, hasDoodandan: true, defaultBarhe: 3530, defaultDoodandan: 3370 },
+      { name: 'راسته مغز 1 تکه', hasBarhe: true, hasDoodandan: true, defaultBarhe: 4260, defaultDoodandan: 4035 },
       { name: 'فیله مغز بدون نخ', hasBarhe: true, hasDoodandan: true, defaultBarhe: 3880, defaultDoodandan: 3730 },
       { name: 'شیشلیک تک‌بند و دو بند', hasBarhe: true, hasDoodandan: true, defaultBarhe: 3780, defaultDoodandan: 0 },
       { name: 'شیشلیک تک‌بند', hasBarhe: true, hasDoodandan: true, defaultBarhe: 3880, defaultDoodandan: 0 },
@@ -70,7 +104,7 @@ const SHEEP_CATEGORIES = [
       { name: 'ماهیچه مشهدی سایز', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2760, defaultDoodandan: 1940 },
       { name: 'ماهیچه ران', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2760, defaultDoodandan: 1890 },
       { name: 'ماهیچه ران بدون سر قلم', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2865, defaultDoodandan: 1950 },
-      { name: 'گردن معمولی با دور سایز ۱۷۰۰ تا ۲۵۰۰', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2035, defaultDoodandan: 1705 },
+      { name: 'گردن معمولی با دور سایز 1700 تا 2500', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2035, defaultDoodandan: 1705 },
       { name: 'گردن بدون دور سایز شده', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2255, defaultDoodandan: 1800 },
       { name: 'گردن بدون دور سایز بدون گیسک و مغز حرام', hasBarhe: true, hasDoodandan: true, defaultBarhe: 2355, defaultDoodandan: 1900 },
       { name: 'گردن اسلایسی', hasBarhe: true, hasDoodandan: true, defaultBarhe: 0, defaultDoodandan: 1555 },
@@ -93,9 +127,9 @@ const BEEF_ITEMS = [
   { name: 'توپوز خالی گوساله', defaultPrice: 1780 },
   { name: 'خرده راسته بدون توپوز گوساله', defaultPrice: 1640 },
   { name: 'راسته مغز گوساله', defaultPrice: 2320 },
-  { name: 'فیله مغز گوساله سایز ۹۰۰ تا ۱۲۰۰', defaultPrice: 3500 },
-  { name: 'فیله مغز گوساله سایز ۱۲۰۰ تا ۱۶۰۰', defaultPrice: 3550 },
-  { name: 'فیله مغز گوساله سایز ۱۶۰۰ گرم به بالا', defaultPrice: 3600 },
+  { name: 'فیله مغز گوساله سایز 900 تا 1200', defaultPrice: 3500 },
+  { name: 'فیله مغز گوساله سایز 1200 تا 1600', defaultPrice: 3550 },
+  { name: 'فیله مغز گوساله سایز 1600 گرم به بالا', defaultPrice: 3600 },
   { name: 'خرده بدن گوساله', defaultPrice: 1079 },
   { name: 'چربی بدن گوساله (شهله)', defaultPrice: 530 },
   { name: 'قلم گوساله برش خورده', defaultPrice: 410 },
@@ -159,13 +193,22 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
     }
   });
 
+  const [itemFontSizes, setItemFontSizes] = useState<Record<string, FontSizeOption>>(() => {
+    try {
+      const saved = localStorage.getItem(FONT_SIZE_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
   // Modal State for linking price cell
   const [activeCellKey, setActiveCellKey] = useState<string | null>(null);
-  // Modal State for item configuration (single price toggle)
+  // Modal State for item configuration (font size + single price toggle)
   const [activeItemConfig, setActiveItemConfig] = useState<{
-    categoryIdx: number;
-    itemIdx: number;
+    itemKey: string;
     itemName: string;
+    isSheep: boolean;
   } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -187,6 +230,14 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
       // ignore
     }
   }, [singlePriceItems]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FONT_SIZE_KEY, JSON.stringify(itemFontSizes));
+    } catch {
+      // ignore
+    }
+  }, [itemFontSizes]);
 
   useEffect(() => {
     try {
@@ -310,6 +361,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
     try {
       const node = containerRef.current;
       const clone = node.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.no-print').forEach((el) => el.remove());
       clone.style.width = '800px';
       clone.style.position = 'absolute';
       clone.style.left = '-9999px';
@@ -457,7 +509,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
               }`}
             >
               <Moon className="w-3.5 h-3.5" />
-              <span>دارک (استایل ۱)</span>
+              <span>دارک (استایل 1)</span>
             </button>
             <button
               type="button"
@@ -469,6 +521,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
               }`}
             >
               <Sun className="w-3.5 h-3.5" />
+              <span>لایت (استایل 2)</span>
             </button>
           </div>
 
@@ -544,7 +597,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                     : 'bg-white text-slate-700 border-slate-200'
                 }`}
               >
-                تاریخ: {toPersianDigits('۱۴۰۵/۰۹/۳۰')}
+                تاریخ: <span dir="ltr">1405/09/30</span>
               </span>
             </div>
           </div>
@@ -566,11 +619,11 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
               {SHEEP_CATEGORIES.map((cat, catIdx) => (
                 <div key={cat.categoryTitle} className="flex flex-col gap-2">
                   {/* Subcategory Header */}
-                  <div className="bg-pink-600/90 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between">
+                  <div className="bg-pink-600/90 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between gap-1.5">
                     <span>{cat.categoryTitle}</span>
-                    <div className="grid grid-cols-2 gap-4 text-[11px] font-bold">
-                      <span className="w-12 text-center">بره</span>
-                      <span className="w-14 text-center">دودندان</span>
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
+                      <span className="w-[52px] text-center">بره</span>
+                      <span className="w-[52px] text-center">دودندان</span>
                     </div>
                   </div>
 
@@ -579,6 +632,8 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                     {cat.items.map((item, itemIdx) => {
                       const itemKey = `sheep_${catIdx}_${itemIdx}`;
                       const isSingle = Boolean(singlePriceItems[itemKey]);
+                      const fontSizeKey = itemFontSizes[itemKey] || 'x';
+                      const fontSizeClass = FONT_SIZE_CLASS_MAP[fontSizeKey];
 
                       const barheKey = `${itemKey}_barhe`;
                       const doodandanKey = `${itemKey}_doodandan`;
@@ -598,7 +653,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                       return (
                         <div
                           key={item.name}
-                          className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                          className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-xs ${
                             theme === 'dark'
                               ? 'bg-[#0f4d5a] border-[#1a6575] text-white'
                               : 'bg-white border-slate-300 text-slate-800'
@@ -608,53 +663,55 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                             type="button"
                             onClick={() =>
                               setActiveItemConfig({
-                                categoryIdx: catIdx,
-                                itemIdx,
+                                itemKey,
                                 itemName: item.name,
+                                isSheep: true,
                               })
                             }
-                            title="کلیک برای تنظیمات تک‌نرخی"
-                            className="font-bold flex-1 text-right truncate hover:text-pink-300 transition-colors inline-flex items-center gap-1 group"
+                            title="کلیک برای تنظیمات سایز فونت و تک‌نرخی"
+                            className="font-bold flex-1 min-w-0 text-right hover:text-pink-300 transition-colors inline-flex items-center gap-1 group cursor-pointer"
                           >
-                            <span className="truncate">{item.name}</span>
-                            <Settings className="w-3 h-3 text-white/40 group-hover:text-pink-300 shrink-0" />
+                            <span className={`whitespace-normal break-words ${fontSizeClass}`}>
+                              {toEnglishDigits(item.name)}
+                            </span>
+                            <Settings className="w-3 h-3 text-white/40 group-hover:text-pink-300 shrink-0 hidden group-hover:inline-block no-print" />
                           </button>
 
                           {isSingle ? (
-                            <div className="shrink-0 tabular-nums pr-1">
+                            <div className="shrink-0 tabular-nums">
                               <button
                                 type="button"
                                 onClick={() => setActiveCellKey(singleKey)}
                                 title="کلیک برای تغییر قیمت تک‌نرخی"
-                                className={`w-[136px] h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                                className={`w-[110px] h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
                                   theme === 'dark'
                                     ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
                                     : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
                                 }`}
                               >
-                                {singlePrice > 0 ? toPersianDigits(singlePrice) : '-'}
+                                {singlePrice > 0 ? toEnglishDigits(singlePrice) : '-'}
                               </button>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                            <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
                               {/* Barhe Price Cell */}
                               {item.hasBarhe ? (
                                 <button
                                   type="button"
                                   onClick={() => setActiveCellKey(barheKey)}
                                   title="کلیک برای تغییر یا اتصال قیمت بره"
-                                  className={`w-14 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                                  className={`w-[52px] h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
                                     theme === 'dark'
                                       ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
                                       : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
                                   }`}
                                 >
                                   {barhePrice !== null && barhePrice > 0
-                                    ? toPersianDigits(barhePrice)
+                                    ? toEnglishDigits(barhePrice)
                                     : '-'}
                                 </button>
                               ) : (
-                                <span className="w-14 text-center text-slate-400">-</span>
+                                <span className="w-[52px] text-center text-slate-400">-</span>
                               )}
 
                               {/* Doodandan Price Cell */}
@@ -663,18 +720,18 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                                   type="button"
                                   onClick={() => setActiveCellKey(doodandanKey)}
                                   title="کلیک برای تغییر یا اتصال قیمت دودندان"
-                                  className={`w-14 h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                                  className={`w-[52px] h-8 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
                                     theme === 'dark'
                                       ? 'bg-[#072e35] text-pink-300 hover:bg-[#052127] border border-pink-500/40'
                                       : 'bg-slate-100 text-pink-700 hover:bg-slate-200 border border-pink-300'
                                   }`}
                                 >
                                   {doodandanPrice !== null && doodandanPrice > 0
-                                    ? toPersianDigits(doodandanPrice)
+                                    ? toEnglishDigits(doodandanPrice)
                                     : '-'}
                                 </button>
                               ) : (
-                                <span className="w-14 text-center text-slate-400">-</span>
+                                <span className="w-[52px] text-center text-slate-400">-</span>
                               )}
                             </div>
                           )}
@@ -702,21 +759,38 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
 
                 <div className="flex flex-col justify-around gap-1.5 flex-1">
                   {BEEF_ITEMS.map((item, itemIdx) => {
-                    const cellKey = `beef_${itemIdx}_price`;
+                    const itemKey = `beef_${itemIdx}`;
+                    const cellKey = `${itemKey}_price`;
                     const price = getResolvedPrice(cellKey, item.defaultPrice);
+                    const fontSizeKey = itemFontSizes[itemKey] || 'x';
+                    const fontSizeClass = FONT_SIZE_CLASS_MAP[fontSizeKey];
 
                     return (
                       <div
                         key={item.name}
-                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs ${
                           theme === 'dark'
                             ? 'bg-[#0f4d5a] border-[#1a6575] text-white'
                             : 'bg-white border-slate-300 text-slate-800'
                         }`}
                       >
-                        <span className="font-bold flex-1 text-right truncate">
-                          {item.name}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveItemConfig({
+                              itemKey,
+                              itemName: item.name,
+                              isSheep: false,
+                            })
+                          }
+                          title="کلیک برای تنظیمات سایز فونت"
+                          className="font-bold flex-1 min-w-0 text-right hover:text-cyan-300 transition-colors inline-flex items-center gap-1 group cursor-pointer"
+                        >
+                          <span className={`whitespace-normal break-words ${fontSizeClass}`}>
+                            {toEnglishDigits(item.name)}
+                          </span>
+                          <Settings className="w-3 h-3 text-white/40 group-hover:text-cyan-300 shrink-0 hidden group-hover:inline-block no-print" />
+                        </button>
 
                         <button
                           type="button"
@@ -728,7 +802,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                               : 'bg-slate-100 text-[#0f5864] hover:bg-slate-200 border border-slate-300'
                           }`}
                         >
-                          {toPersianDigits(price)}
+                          {toEnglishDigits(price)}
                         </button>
                       </div>
                     );
@@ -750,21 +824,38 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
 
                 <div className="flex flex-col justify-around gap-1.5">
                   {CHICKEN_ITEMS.map((item, itemIdx) => {
-                    const cellKey = `chicken_${itemIdx}_price`;
+                    const itemKey = `chicken_${itemIdx}`;
+                    const cellKey = `${itemKey}_price`;
                     const price = getResolvedPrice(cellKey, item.defaultPrice);
+                    const fontSizeKey = itemFontSizes[itemKey] || 'x';
+                    const fontSizeClass = FONT_SIZE_CLASS_MAP[fontSizeKey];
 
                     return (
                       <div
                         key={item.name}
-                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs ${
                           theme === 'dark'
                             ? 'bg-[#0f4d5a] border-[#1a6575] text-white'
                             : 'bg-white border-slate-300 text-slate-800'
                         }`}
                       >
-                        <span className="font-bold flex-1 text-right truncate">
-                          {item.name}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveItemConfig({
+                              itemKey,
+                              itemName: item.name,
+                              isSheep: false,
+                            })
+                          }
+                          title="کلیک برای تنظیمات سایز فونت"
+                          className="font-bold flex-1 min-w-0 text-right hover:text-cyan-300 transition-colors inline-flex items-center gap-1 group cursor-pointer"
+                        >
+                          <span className={`whitespace-normal break-words ${fontSizeClass}`}>
+                            {toEnglishDigits(item.name)}
+                          </span>
+                          <Settings className="w-3 h-3 text-white/40 group-hover:text-cyan-300 shrink-0 hidden group-hover:inline-block no-print" />
+                        </button>
 
                         <button
                           type="button"
@@ -776,7 +867,7 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                               : 'bg-slate-100 text-[#0f5864] hover:bg-slate-200 border border-slate-300'
                           }`}
                         >
-                          {toPersianDigits(price)}
+                          {toEnglishDigits(price)}
                         </button>
                       </div>
                     );
@@ -795,15 +886,15 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
             }`}
           >
             <div className="text-pink-400 font-black tracking-wider" dir="ltr">
-              ۰۲۱-۳۷۹۵۹۰۰۰
+              021-37959000
             </div>
             <div>تماس با خط ویژه:</div>
-            <div className="text-emerald-400">پاسخگویی از ساعت ۹ الی ۱۷</div>
+            <div className="text-emerald-400">پاسخگویی از ساعت 9 الی 17</div>
           </div>
         </div>
       </div>
 
-      {/* Item Settings Modal (Single Price Toggle) */}
+      {/* Item Settings Modal (Font Size & Single Price Toggle) */}
       {activeItemConfig && (
         <div
           role="dialog"
@@ -828,31 +919,74 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
             </div>
 
             <div className="p-5 flex flex-col gap-4">
-              <div className="font-bold text-slate-900 text-sm">
-                {activeItemConfig.itemName}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-[11px] text-slate-500 mb-1">پیش‌نمایش عنوان محصول:</div>
+                <div
+                  className={`font-bold text-slate-900 ${
+                    FONT_SIZE_CLASS_MAP[itemFontSizes[activeItemConfig.itemKey] || 'x']
+                  }`}
+                >
+                  {toEnglishDigits(activeItemConfig.itemName)}
+                </div>
               </div>
 
-              <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
-                <input
-                  type="checkbox"
-                  checked={Boolean(
-                    singlePriceItems[
-                      `sheep_${activeItemConfig.categoryIdx}_${activeItemConfig.itemIdx}`
-                    ]
-                  )}
-                  onChange={(e) => {
-                    const key = `sheep_${activeItemConfig.categoryIdx}_${activeItemConfig.itemIdx}`;
-                    setSinglePriceItems((prev) => ({
-                      ...prev,
-                      [key]: e.target.checked,
-                    }));
-                  }}
-                  className="w-4 h-4 text-[#0f5864] rounded border-slate-300 focus:ring-[#0f5864]"
-                />
-                <span className="text-xs font-bold text-slate-800">
-                  تک‌نرخی (فقط یک ستون قیمت واحد با عرض کشیده)
-                </span>
-              </label>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  اندازه فونت عنوان محصول
+                </label>
+                <div className="grid grid-cols-5 gap-1.5" dir="ltr">
+                  {FONT_SIZE_OPTIONS.map((opt) => {
+                    const currentSize = itemFontSizes[activeItemConfig.itemKey] || 'x';
+                    const isSelected = currentSize === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setItemFontSizes((prev) => ({
+                            ...prev,
+                            [activeItemConfig.itemKey]: opt.value,
+                          }))
+                        }
+                        className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                          isSelected
+                            ? 'bg-[#0f5864] text-white border-[#0f5864] shadow-xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="text-xs font-black tracking-wide">{opt.label}</span>
+                        <span
+                          className={`text-[9px] ${
+                            isSelected ? 'text-white/80' : 'text-slate-400'
+                          }`}
+                          dir="rtl"
+                        >
+                          {opt.sublabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {activeItemConfig.isSheep && (
+                <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(singlePriceItems[activeItemConfig.itemKey])}
+                    onChange={(e) => {
+                      setSinglePriceItems((prev) => ({
+                        ...prev,
+                        [activeItemConfig.itemKey]: e.target.checked,
+                      }));
+                    }}
+                    className="w-4 h-4 text-[#0f5864] rounded border-slate-300 focus:ring-[#0f5864]"
+                  />
+                  <span className="text-xs font-bold text-slate-800">
+                    تک‌نرخی (فقط یک ستون قیمت واحد با عرض کشیده)
+                  </span>
+                </label>
+              )}
 
               <button
                 type="button"
@@ -951,9 +1085,9 @@ export const DisplayPriceListPage: React.FC<DisplayPriceListPageProps> = ({
                       onClick={() => handleSelectLink(opt.id ?? opt.name, undefined)}
                       className="w-full px-3 py-2.5 text-right text-xs flex items-center justify-between hover:bg-slate-50 transition-colors"
                     >
-                      <span className="font-bold text-slate-800">{opt.name}</span>
+                      <span className="font-bold text-slate-800">{toEnglishDigits(opt.name)}</span>
                       <span className="tabular-nums text-[#0f5864] font-semibold">
-                        {toPersianDigits(opt.price)}
+                        {toEnglishDigits(opt.price)}
                       </span>
                     </button>
                   ))}
