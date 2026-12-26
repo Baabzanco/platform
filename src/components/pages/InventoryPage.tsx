@@ -31,7 +31,6 @@ import {
   InventoryItem,
   InventoryProductType,
   SalesPriorityLevel,
-  WeightAllocationSource,
 } from '../../types/inventory';
 import { ToastType } from '../../types/order';
 import { toPersianDigits } from '../../utils/jalaliCalendar';
@@ -52,8 +51,7 @@ interface InventoryPageProps {
     itemId: string,
     level: SalesPriorityLevel | null,
     weightKg: number,
-    note?: string,
-    weightSource?: WeightAllocationSource
+    note?: string
   ) => void;
   onUpdateEmergencySale: (itemId: string, input: EmergencySaleInput | null) => void;
   onZeroAllWarehouse: () => void;
@@ -239,15 +237,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   // Sales Priority Modal Form State
   const [priorityLevel, setPriorityLevel] = useState<SalesPriorityLevel>(1);
   const [priorityWeight, setPriorityWeight] = useState('');
-  const [priorityWeightSource, setPriorityWeightSource] =
-    useState<WeightAllocationSource>('separate');
   const [priorityNote, setPriorityNote] = useState('');
   const [priorityError, setPriorityError] = useState('');
 
   // Emergency Sale Modal Form State
   const [emergencyWeight, setEmergencyWeight] = useState('');
-  const [emergencyWeightSource, setEmergencyWeightSource] =
-    useState<WeightAllocationSource>('separate');
   const [emergencySpecialPrice, setEmergencySpecialPrice] = useState('');
   const [emergencyNote, setEmergencyNote] = useState('');
   const [emergencyError, setEmergencyError] = useState('');
@@ -619,8 +613,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const openPriorityModal = (item: InventoryItem) => {
     setPriorityItemId(item.id);
     setPriorityLevel(item.salesPriorityLevel ?? 1);
-    setPriorityWeight(item.salesPriority > 0 ? String(item.salesPriority) : '');
-    setPriorityWeightSource('separate');
+    setPriorityWeight('');
     setPriorityNote('');
     setPriorityError('');
   };
@@ -628,41 +621,35 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const handleConfirmPriority = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePriorityItem) return;
-    const raw = priorityWeight.trim();
-    const parsedWeight = raw === '' ? 0 : parseFlexibleNumber(raw);
-    if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
-      setPriorityError('لطفاً وزن معتبر (صفر یا بزرگ‌تر) وارد کنید.');
+    if (activePriorityItem.totalWeight <= 0) {
+      setPriorityError('موجودی قابل فروش این کالا صفر است و امکان کسر وجود ندارد.');
       return;
     }
-    if (priorityWeightSource === 'from_stock') {
-      if (parsedWeight <= 0) {
-        setPriorityError('برای کسر از موجودی فعلی، وزن باید بزرگ‌تر از صفر باشد.');
-        return;
-      }
-      if (parsedWeight > activePriorityItem.totalWeight) {
-        setPriorityError(
-          `وزن واردشده (${formatKg(parsedWeight)}) بیشتر از موجودی فعلی انبار (${formatKg(activePriorityItem.totalWeight)}) است.`
-        );
-        return;
-      }
+    const raw = priorityWeight.trim();
+    const parsedWeight = raw === '' ? 0 : parseFlexibleNumber(raw);
+    if (!Number.isFinite(parsedWeight) || parsedWeight <= 0) {
+      setPriorityError('وزن اولویت فروش باید عددی بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    if (parsedWeight > activePriorityItem.totalWeight) {
+      setPriorityError(
+        `وزن واردشده (${formatKg(parsedWeight)}) بیشتر از موجودی قابل فروش فعلی (${formatKg(activePriorityItem.totalWeight)}) است.`
+      );
+      return;
     }
     setPriorityError('');
     onUpdateSalesPriority(
       activePriorityItem.id,
       priorityLevel,
       parsedWeight,
-      priorityNote,
-      priorityWeightSource
+      priorityNote
     );
-    const totalAfterPriority =
-      priorityWeightSource === 'from_stock'
-        ? Number((activePriorityItem.salesPriority + parsedWeight).toFixed(2))
-        : parsedWeight;
+    const totalAfterPriority = Number(
+      (activePriorityItem.salesPriority + parsedWeight).toFixed(2)
+    );
     onNotify(
       'اولویت فروش ثبت شد',
-      priorityWeightSource === 'from_stock'
-        ? `${formatKg(parsedWeight)} از موجودی «${activePriorityItem.name}» کسر و به اولویت ${toPersianDigits(priorityLevel)} اضافه شد (مجموع اولویت: ${formatKg(totalAfterPriority)}).`
-        : `کالای «${activePriorityItem.name}» در اولویت ${toPersianDigits(priorityLevel)} با وزن مستقل ${formatKg(parsedWeight)} ثبت شد.`,
+      `${formatKg(parsedWeight)} از موجودی قابل فروش «${activePriorityItem.name}» کسر و به اولویت ${toPersianDigits(priorityLevel)} اضافه شد (مجموع اولویت: ${formatKg(totalAfterPriority)}).`,
       'اولویت فروش',
       'success'
     );
@@ -683,12 +670,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
 
   const openEmergencyModal = (item: InventoryItem) => {
     setEmergencyItemId(item.id);
-    setEmergencyWeight(
-      item.emergencySale?.active && item.emergencySale.weightKg > 0
-        ? String(item.emergencySale.weightKg)
-        : ''
-    );
-    setEmergencyWeightSource('separate');
+    setEmergencyWeight('');
     setEmergencySpecialPrice(
       item.emergencySale?.specialPrice
         ? String(item.emergencySale.specialPrice)
@@ -701,6 +683,10 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
   const handleConfirmEmergency = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEmergencyItem) return;
+    if (activeEmergencyItem.totalWeight <= 0) {
+      setEmergencyError('موجودی قابل فروش این کالا صفر است و امکان کسر وجود ندارد.');
+      return;
+    }
     const rawWeight = emergencyWeight.trim();
     const parsedWeight = parseFlexibleNumber(rawWeight);
     if (!rawWeight || !Number.isFinite(parsedWeight) || parsedWeight <= 0) {
@@ -708,12 +694,9 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       return;
     }
 
-    if (
-      emergencyWeightSource === 'from_stock' &&
-      parsedWeight > activeEmergencyItem.totalWeight
-    ) {
+    if (parsedWeight > activeEmergencyItem.totalWeight) {
       setEmergencyError(
-        `وزن واردشده (${formatKg(parsedWeight)}) بیشتر از موجودی فعلی انبار (${formatKg(activeEmergencyItem.totalWeight)}) است.`
+        `وزن واردشده (${formatKg(parsedWeight)}) بیشتر از موجودی قابل فروش فعلی (${formatKg(activeEmergencyItem.totalWeight)}) است.`
       );
       return;
     }
@@ -733,20 +716,16 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       weightKg: parsedWeight,
       specialPrice: parsedSpecialPrice,
       note: emergencyNote,
-      weightSource: emergencyWeightSource,
     });
     const existingEmergencyQty = activeEmergencyItem.emergencySale?.active
       ? activeEmergencyItem.emergencySale.weightKg
       : 0;
-    const totalAfterEmergency =
-      emergencyWeightSource === 'from_stock'
-        ? Number((existingEmergencyQty + parsedWeight).toFixed(2))
-        : parsedWeight;
+    const totalAfterEmergency = Number(
+      (existingEmergencyQty + parsedWeight).toFixed(2)
+    );
     onNotify(
       'فروش اورژانسی ثبت شد',
-      emergencyWeightSource === 'from_stock'
-        ? `${formatKg(parsedWeight)} از موجودی «${activeEmergencyItem.name}» کسر و به فروش اورژانسی اضافه شد (مجموع: ${formatKg(totalAfterEmergency)}).`
-        : `فروش اورژانسی «${activeEmergencyItem.name}» برای ${formatKg(parsedWeight)} فعال شد.`,
+      `${formatKg(parsedWeight)} از موجودی قابل فروش «${activeEmergencyItem.name}» کسر و به فروش اورژانسی اضافه شد (مجموع: ${formatKg(totalAfterEmergency)}).`,
       'فروش اورژانسی',
       'warning'
     );
@@ -1386,7 +1365,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                         e.stopPropagation();
                         openPriorityModal(item);
                       }}
-                      title="کلیک برای تعیین سطح اولویت فروش و تخصیص وزن از موجودی یا مستقل"
+                      title="کلیک برای تعیین سطح اولویت فروش و کسر وزن از موجودی قابل فروش"
                       className={`text-right rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f5864] ${
                         priorityInfo
                           ? 'bg-amber-100/80 border-amber-300 hover:border-amber-400'
@@ -1784,10 +1763,10 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
       {activePriorityItem && (() => {
         const parsedPriorityQty = parseFlexibleNumber(priorityWeight);
         const showPriorityPreview =
-          priorityWeightSource === 'from_stock' &&
           Number.isFinite(parsedPriorityQty) &&
           parsedPriorityQty > 0 &&
           parsedPriorityQty <= activePriorityItem.totalWeight;
+        const isOutOfStock = activePriorityItem.totalWeight <= 0;
 
         return (
           <div
@@ -1822,11 +1801,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               </div>
 
               <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
-                {/* Current Warehouse Stock & Priority Summary */}
+                {/* Current Warehouse Sellable Stock & Priority Summary */}
                 <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-600">موجودی فعلی انبار:</span>
-                    <strong className="text-slate-900">
+                    <span className="text-slate-600">موجودی قابل فروش فعلی:</span>
+                    <strong className={isOutOfStock ? 'text-red-600' : 'text-slate-900'}>
                       {formatKg(activePriorityItem.totalWeight)}
                     </strong>
                   </div>
@@ -1874,112 +1853,50 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   </div>
                 </div>
 
-                {/* Weight Source Selector: Separate vs From Current Stock */}
-                <div className="space-y-1.5">
-                  <div className="font-bold text-slate-700">
-                    منبع وزن اولویت فروش
-                  </div>
-                  <div
-                    role="radiogroup"
-                    aria-label="منبع وزن اولویت فروش"
-                    className="grid grid-cols-2 gap-2"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={priorityWeightSource === 'separate'}
-                      onClick={() => {
-                        setPriorityWeightSource('separate');
-                        setPriorityError('');
-                        if (
-                          priorityWeight === '' &&
-                          activePriorityItem.salesPriority > 0
-                        ) {
-                          setPriorityWeight(String(activePriorityItem.salesPriority));
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-right transition-colors ${
-                        priorityWeightSource === 'separate'
-                          ? 'bg-[#0f5864]/8 border-[#0f5864] text-[#0f5864]'
-                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="text-xs font-bold">جدا از موجودی فعلی</div>
-                      <div className="text-[10px] opacity-80 mt-0.5">
-                        بدون کسر از موجودی انبار
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={priorityWeightSource === 'from_stock'}
-                      disabled={activePriorityItem.totalWeight <= 0}
-                      onClick={() => {
-                        setPriorityWeightSource('from_stock');
-                        setPriorityError('');
-                        if (
-                          activePriorityItem.salesPriority > 0 &&
-                          priorityWeight === String(activePriorityItem.salesPriority)
-                        ) {
-                          setPriorityWeight('');
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-right transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-                        priorityWeightSource === 'from_stock'
-                          ? 'bg-amber-50 border-amber-500 text-amber-950'
-                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="text-xs font-bold">از موجودی فعلی</div>
-                      <div className="text-[10px] opacity-80 mt-0.5">
-                        کسر از موجودی و افزودن به اولویت
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
                 {/* Weight Input */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label className="block font-bold text-slate-700">
-                      {priorityWeightSource === 'from_stock'
-                        ? activePriorityItem.salesPriority > 0
-                          ? 'مقدار کسر از موجودی و افزودن به اولویت (کیلوگرم)'
-                          : 'وزن اولویت فروش (کیلوگرم — کسر از موجودی فعلی)'
-                        : 'وزن اولویت فروش (کیلوگرم — جدا از موجودی فعلی)'}
+                      {activePriorityItem.salesPriority > 0
+                        ? 'مقدار کسر از موجودی قابل فروش و افزودن به اولویت (کیلوگرم)'
+                        : 'وزن اولویت فروش (کیلوگرم — کسر از موجودی قابل فروش)'}
                     </label>
-                    {priorityWeightSource === 'from_stock' &&
-                      activePriorityItem.totalWeight > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPriorityWeight(String(activePriorityItem.totalWeight));
-                            setPriorityError('');
-                          }}
-                          className="text-[11px] font-bold text-[#0f5864] hover:underline shrink-0"
-                        >
-                          کل موجودی
-                        </button>
-                      )}
+                    {!isOutOfStock && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPriorityWeight(String(activePriorityItem.totalWeight));
+                          setPriorityError('');
+                        }}
+                        className="text-[11px] font-bold text-[#0f5864] hover:underline shrink-0"
+                      >
+                        کل موجودی
+                      </button>
+                    )}
                   </div>
                   <input
                     type="text"
                     inputMode="decimal"
-                    autoFocus
+                    autoFocus={!isOutOfStock}
+                    disabled={isOutOfStock}
                     dir="ltr"
                     placeholder={
-                      priorityWeightSource === 'from_stock'
-                        ? `حداکثر ${activePriorityItem.totalWeight} کیلو`
-                        : 'مثلاً: 30 یا 15.5'
+                      isOutOfStock
+                        ? 'موجودی قابل فروش صفر است'
+                        : `حداکثر ${activePriorityItem.totalWeight} کیلو`
                     }
                     value={priorityWeight}
                     onChange={(e) => {
                       setPriorityWeight(e.target.value);
                       if (priorityError) setPriorityError('');
                     }}
-                    className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864]"
+                    className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864] disabled:bg-slate-100 disabled:text-slate-400"
                   />
+                  {isOutOfStock && (
+                    <p className="text-[11px] font-bold text-red-600">
+                      موجودی قابل فروش این کالا صفر است؛ ابتدا موجودی انبار را شارژ کنید.
+                    </p>
+                  )}
                   {priorityError && (
                     <p className="text-[11px] font-bold text-red-600">
                       {priorityError}
@@ -1987,9 +1904,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   )}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {[10, 20, 30, 50, 100].map((preset) => {
-                      const disabledPreset =
-                        priorityWeightSource === 'from_stock' &&
-                        preset > activePriorityItem.totalWeight;
+                      const disabledPreset = preset > activePriorityItem.totalWeight;
                       return (
                         <button
                           key={preset}
@@ -2011,7 +1926,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 {showPriorityPreview && (
                   <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5 tabular-nums">
                     <div className="flex items-center justify-between">
-                      <span>موجودی انبار پس از کسر:</span>
+                      <span>موجودی قابل فروش پس از کسر:</span>
                       <span>
                         <span className="text-slate-500">
                           {formatKg(activePriorityItem.totalWeight)}
@@ -2089,7 +2004,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] transition-colors whitespace-nowrap"
+                    disabled={isOutOfStock}
+                    className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#0f5864] hover:bg-[#0b434d] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                   >
                     ثبت اولویت فروش
                   </button>
@@ -2107,10 +2023,10 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
           : 0;
         const parsedEmergencyQty = parseFlexibleNumber(emergencyWeight);
         const showEmergencyPreview =
-          emergencyWeightSource === 'from_stock' &&
           Number.isFinite(parsedEmergencyQty) &&
           parsedEmergencyQty > 0 &&
           parsedEmergencyQty <= activeEmergencyItem.totalWeight;
+        const isOutOfStock = activeEmergencyItem.totalWeight <= 0;
 
         return (
           <div
@@ -2147,8 +2063,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
               <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
                 <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-600">موجودی فعلی انبار:</span>
-                    <strong className="text-slate-900">
+                    <span className="text-slate-600">موجودی قابل فروش فعلی:</span>
+                    <strong className={isOutOfStock ? 'text-red-600' : 'text-slate-900'}>
                       {formatKg(activeEmergencyItem.totalWeight)}
                     </strong>
                   </div>
@@ -2168,113 +2084,52 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   </div>
                 </div>
 
-                {/* Weight Source Selector: Separate vs From Current Stock */}
-                <div className="space-y-1.5">
-                  <div className="font-bold text-slate-700">
-                    منبع وزن فروش اورژانسی
-                  </div>
-                  <div
-                    role="radiogroup"
-                    aria-label="منبع وزن فروش اورژانسی"
-                    className="grid grid-cols-2 gap-2"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={emergencyWeightSource === 'separate'}
-                      onClick={() => {
-                        setEmergencyWeightSource('separate');
-                        setEmergencyError('');
-                        if (emergencyWeight === '' && existingEmergencyQty > 0) {
-                          setEmergencyWeight(String(existingEmergencyQty));
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-right transition-colors ${
-                        emergencyWeightSource === 'separate'
-                          ? 'bg-[#0f5864]/8 border-[#0f5864] text-[#0f5864]'
-                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="text-xs font-bold">جدا از موجودی فعلی</div>
-                      <div className="text-[10px] opacity-80 mt-0.5">
-                        بدون کسر از موجودی انبار
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={emergencyWeightSource === 'from_stock'}
-                      disabled={activeEmergencyItem.totalWeight <= 0}
-                      onClick={() => {
-                        setEmergencyWeightSource('from_stock');
-                        setEmergencyError('');
-                        if (
-                          existingEmergencyQty > 0 &&
-                          emergencyWeight === String(existingEmergencyQty)
-                        ) {
-                          setEmergencyWeight('');
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-right transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-                        emergencyWeightSource === 'from_stock'
-                          ? 'bg-rose-50 border-rose-500 text-rose-950'
-                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="text-xs font-bold">از موجودی فعلی</div>
-                      <div className="text-[10px] opacity-80 mt-0.5">
-                        کسر از موجودی و افزودن به اورژانسی
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label className="block font-bold text-slate-700">
-                      {emergencyWeightSource === 'from_stock'
-                        ? existingEmergencyQty > 0
-                          ? 'مقدار کسر از موجودی و افزودن به فروش اورژانسی (کیلوگرم)'
-                          : 'وزن فروش اورژانسی (کیلوگرم — کسر از موجودی فعلی)'
-                        : 'وزن فروش اورژانسی (کیلوگرم — جدا از موجودی فعلی)'}
+                      {existingEmergencyQty > 0
+                        ? 'مقدار کسر از موجودی قابل فروش و افزودن به فروش اورژانسی (کیلوگرم)'
+                        : 'وزن فروش اورژانسی (کیلوگرم — کسر از موجودی قابل فروش)'}
                     </label>
-                    {emergencyWeightSource === 'from_stock' &&
-                      activeEmergencyItem.totalWeight > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmergencyWeight(String(activeEmergencyItem.totalWeight));
-                            setEmergencyError('');
-                          }}
-                          className="text-[11px] font-bold text-rose-700 hover:underline shrink-0"
-                        >
-                          کل موجودی
-                        </button>
-                      )}
+                    {!isOutOfStock && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmergencyWeight(String(activeEmergencyItem.totalWeight));
+                          setEmergencyError('');
+                        }}
+                        className="text-[11px] font-bold text-rose-700 hover:underline shrink-0"
+                      >
+                        کل موجودی
+                      </button>
+                    )}
                   </div>
                   <input
                     type="text"
                     inputMode="decimal"
-                    autoFocus
+                    autoFocus={!isOutOfStock}
+                    disabled={isOutOfStock}
                     dir="ltr"
                     placeholder={
-                      emergencyWeightSource === 'from_stock'
-                        ? `حداکثر ${activeEmergencyItem.totalWeight} کیلو`
-                        : 'مثلاً: 20 یا 12.5'
+                      isOutOfStock
+                        ? 'موجودی قابل فروش صفر است'
+                        : `حداکثر ${activeEmergencyItem.totalWeight} کیلو`
                     }
                     value={emergencyWeight}
                     onChange={(e) => {
                       setEmergencyWeight(e.target.value);
                       if (emergencyError) setEmergencyError('');
                     }}
-                    className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600"
+                    className="w-full h-10 px-3 text-sm font-bold tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600 disabled:bg-slate-100 disabled:text-slate-400"
                   />
+                  {isOutOfStock && (
+                    <p className="text-[11px] font-bold text-red-600">
+                      موجودی قابل فروش این کالا صفر است؛ ابتدا موجودی انبار را شارژ کنید.
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {[5, 10, 20, 30, 50].map((preset) => {
-                      const disabledPreset =
-                        emergencyWeightSource === 'from_stock' &&
-                        preset > activeEmergencyItem.totalWeight;
+                      const disabledPreset = preset > activeEmergencyItem.totalWeight;
                       return (
                         <button
                           key={preset}
@@ -2296,7 +2151,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                 {showEmergencyPreview && (
                   <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 space-y-1.5 tabular-nums">
                     <div className="flex items-center justify-between">
-                      <span>موجودی انبار پس از کسر:</span>
+                      <span>موجودی قابل فروش پس از کسر:</span>
                       <span>
                         <span className="text-slate-500">
                           {formatKg(activeEmergencyItem.totalWeight)}
@@ -2394,7 +2249,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition-colors whitespace-nowrap"
+                    disabled={isOutOfStock}
+                    className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                   >
                     ثبت فروش اورژانسی
                   </button>

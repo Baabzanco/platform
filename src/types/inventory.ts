@@ -1,7 +1,5 @@
 export type SalesPriorityLevel = 1 | 2 | 3;
 
-export type WeightAllocationSource = 'separate' | 'from_stock';
-
 export type InventoryProductType = 'normal' | 'combo' | 'aggregate';
 
 export type InventoryHistoryType =
@@ -68,7 +66,7 @@ export interface InventoryItem {
   visibleForSellers?: boolean; // نمایش برای فروشندگان
   visibleForProduction?: boolean; // نمایش برای تولید
   displayOrder?: number; // ترتیب نمایش
-  salesPriority: number; // independent sales priority weight in kg (separate from totalWeight)
+  salesPriority: number; // sales priority weight in kg (always deducted from totalWeight)
   salesPriorityLevel?: SalesPriorityLevel | null; // 1 | 2 | 3 priority rank
   emergencySale?: EmergencySaleConfig | null; // emergency sale configuration per product
   hasFrozen?: boolean; // whether this product also has a frozen variant available

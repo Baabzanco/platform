@@ -7,7 +7,6 @@ import {
   InventoryProductType,
   InventoryRestriction,
   SalesPriorityLevel,
-  WeightAllocationSource,
 } from '../types/inventory';
 import { formatTimeStamp } from '../utils/formatters';
 
@@ -140,7 +139,6 @@ export interface EmergencySaleInput {
   weightKg: number;
   specialPrice?: number;
   note?: string;
-  weightSource?: WeightAllocationSource;
 }
 
 export function useInventoryStore() {
@@ -625,10 +623,9 @@ export function useInventoryStore() {
       level: SalesPriorityLevel | null,
       weightKg: number,
       note = '',
-      weightSource: WeightAllocationSource = 'separate',
       actor = 'امیر مرادصالح'
     ) => {
-      if (level !== null && (!Number.isFinite(weightKg) || weightKg < 0)) return;
+      if (level !== null && (!Number.isFinite(weightKg) || weightKg <= 0)) return;
       const ts = formatTimeStamp();
       const cleanedWeight =
         level === null ? 0 : Number(Math.max(0, weightKg).toFixed(2));
@@ -658,44 +655,21 @@ export function useInventoryStore() {
             };
           }
 
-          if (weightSource === 'from_stock') {
-            if (cleanedWeight <= 0 || cleanedWeight > item.totalWeight) {
-              return item;
-            }
-            const nextTotalWeight = Number(
-              Math.max(0, item.totalWeight - cleanedWeight).toFixed(2)
-            );
-            const nextPriorityWeight = Number(
-              (item.salesPriority + cleanedWeight).toFixed(2)
-            );
-            const levelText = `ثبت اولویت فروش سطح ${level} — کسر ${cleanedWeight} کیلو از موجودی انبار و افزودن به اولویت فروش (مجموع اولویت: ${nextPriorityWeight} کیلو)`;
-            return {
-              ...item,
-              totalWeight: nextTotalWeight,
-              salesPriorityLevel: level,
-              salesPriority: nextPriorityWeight,
-              updatedAt: ts,
-              history: [
-                {
-                  id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  type: 'priority',
-                  timestamp: ts,
-                  actor,
-                  previousWeight: item.totalWeight,
-                  newWeight: nextTotalWeight,
-                  deltaWeight: Number((-cleanedWeight).toFixed(2)),
-                  note: trimmedNote ? `${levelText} — ${trimmedNote}` : levelText,
-                },
-                ...item.history,
-              ],
-            };
+          if (cleanedWeight <= 0 || cleanedWeight > item.totalWeight) {
+            return item;
           }
-
-          const levelText = `ثبت اولویت فروش سطح ${level} با وزن مستقل ${cleanedWeight} کیلو`;
+          const nextTotalWeight = Number(
+            Math.max(0, item.totalWeight - cleanedWeight).toFixed(2)
+          );
+          const nextPriorityWeight = Number(
+            (item.salesPriority + cleanedWeight).toFixed(2)
+          );
+          const levelText = `ثبت اولویت فروش سطح ${level} — کسر ${cleanedWeight} کیلو از موجودی قابل فروش و افزودن به اولویت فروش (مجموع اولویت: ${nextPriorityWeight} کیلو)`;
           return {
             ...item,
+            totalWeight: nextTotalWeight,
             salesPriorityLevel: level,
-            salesPriority: cleanedWeight,
+            salesPriority: nextPriorityWeight,
             updatedAt: ts,
             history: [
               {
@@ -703,6 +677,9 @@ export function useInventoryStore() {
                 type: 'priority',
                 timestamp: ts,
                 actor,
+                previousWeight: item.totalWeight,
+                newWeight: nextTotalWeight,
+                deltaWeight: Number((-cleanedWeight).toFixed(2)),
                 note: trimmedNote ? `${levelText} — ${trimmedNote}` : levelText,
               },
               ...item.history,
@@ -762,9 +739,8 @@ export function useInventoryStore() {
             };
           }
 
-          const weightSource = input.weightSource ?? 'separate';
           const cleanedWeight = Number(Math.max(0, input.weightKg).toFixed(2));
-          if (weightSource === 'from_stock' && cleanedWeight > item.totalWeight) {
+          if (cleanedWeight > item.totalWeight) {
             return item;
           }
 
@@ -782,21 +758,16 @@ export function useInventoryStore() {
           const existingEmergencyWeight = item.emergencySale?.active
             ? item.emergencySale.weightKg
             : 0;
-          const nextEmergencyWeight =
-            weightSource === 'from_stock'
-              ? Number((existingEmergencyWeight + cleanedWeight).toFixed(2))
-              : cleanedWeight;
-          const nextTotalWeight =
-            weightSource === 'from_stock'
-              ? Number(Math.max(0, item.totalWeight - cleanedWeight).toFixed(2))
-              : item.totalWeight;
+          const nextEmergencyWeight = Number(
+            (existingEmergencyWeight + cleanedWeight).toFixed(2)
+          );
+          const nextTotalWeight = Number(
+            Math.max(0, item.totalWeight - cleanedWeight).toFixed(2)
+          );
 
-          const parts: string[] =
-            weightSource === 'from_stock'
-              ? [
-                  `ثبت فروش اورژانسی — کسر ${cleanedWeight} کیلو از موجودی انبار و افزودن به فروش اورژانسی (مجموع: ${nextEmergencyWeight} کیلو)`,
-                ]
-              : [`ثبت فروش اورژانسی (${nextEmergencyWeight} کیلو — جدا از موجودی)`];
+          const parts: string[] = [
+            `ثبت فروش اورژانسی — کسر ${cleanedWeight} کیلو از موجودی قابل فروش و افزودن به فروش اورژانسی (مجموع: ${nextEmergencyWeight} کیلو)`,
+          ];
           if (cleanedPrice !== undefined) {
             parts.push(`قیمت ویژه ${cleanedPrice.toLocaleString('fa-IR')} ریال`);
           }
@@ -824,13 +795,9 @@ export function useInventoryStore() {
                 type: 'emergency_sale',
                 timestamp: ts,
                 actor,
-                ...(weightSource === 'from_stock'
-                  ? {
-                      previousWeight: item.totalWeight,
-                      newWeight: nextTotalWeight,
-                      deltaWeight: Number((-cleanedWeight).toFixed(2)),
-                    }
-                  : {}),
+                previousWeight: item.totalWeight,
+                newWeight: nextTotalWeight,
+                deltaWeight: Number((-cleanedWeight).toFixed(2)),
                 note: parts.join(' — '),
               },
               ...item.history,
