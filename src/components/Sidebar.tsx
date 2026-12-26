@@ -51,8 +51,8 @@ interface NavCategoryGroup {
 
 const NAV_CATEGORIES: NavCategoryGroup[] = [
   {
-    id: 'sales_customers',
-    title: 'فروش و مشتریان',
+    id: 'sales_management',
+    title: 'فروش و مدیریت',
     items: [
       {
         id: 'sales',
@@ -62,22 +62,16 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
       },
       {
         id: 'customers',
-        label: 'لیست طرف حساب‌ها (مشتریان)',
+        label: 'طرف حساب‌ها',
         shortLabel: 'طرف حساب‌ها',
         icon: Users,
       },
       {
-        id: 'display_price_list',
-        label: 'لیست نمایشی قیمت',
-        shortLabel: 'لیست نمایشی',
-        icon: FileSpreadsheet,
+        id: 'management',
+        label: 'بخش مدیریت (تایید اعتبار)',
+        shortLabel: 'مدیریت',
+        icon: ShieldAlert,
       },
-    ],
-  },
-  {
-    id: 'in_person',
-    title: 'فروش حضوری',
-    items: [
       {
         id: 'in_person_sales',
         label: 'فروش حضوری',
@@ -87,15 +81,45 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
     ],
   },
   {
-    id: 'production_inventory_management',
-    title: 'تولید، مدیریت و اقلام',
+    id: 'operations',
+    title: 'تولید، فاکتور و ارسال',
     items: [
       {
         id: 'production',
-        label: 'بخش تولید',
+        label: 'تولید',
         shortLabel: 'تولید',
         icon: Factory,
       },
+      {
+        id: 'finance',
+        label: 'صدور فاکتور',
+        shortLabel: 'فاکتور',
+        icon: FileSpreadsheet,
+      },
+      {
+        id: 'shipping',
+        label: 'ارسال',
+        shortLabel: 'ارسال',
+        icon: Truck,
+      },
+      {
+        id: 'driver',
+        label: 'رانندگان',
+        shortLabel: 'رانندگان',
+        icon: Navigation,
+      },
+      {
+        id: 'returns',
+        label: 'مرجوعی‌ها',
+        shortLabel: 'مرجوعی‌ها',
+        icon: RotateCcw,
+      },
+    ],
+  },
+  {
+    id: 'inventory_supply_prices',
+    title: 'موجودی، تامین و قیمت‌ها',
+    items: [
       {
         id: 'inventory',
         label: 'موجودی اقلام',
@@ -109,58 +133,10 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
         icon: PackagePlus,
       },
       {
-        id: 'management',
-        label: 'بخش مدیریت (تایید اعتبار)',
-        shortLabel: 'مدیریت',
-        icon: ShieldAlert,
-      },
-    ],
-  },
-  {
-    id: 'finance',
-    title: 'صدور فاکتور',
-    items: [
-      {
-        id: 'finance',
-        label: 'بخش صدور فاکتور',
-        shortLabel: 'فاکتور',
+        id: 'display_price_list',
+        label: 'نمایش لیست قیمت',
+        shortLabel: 'لیست قیمت',
         icon: FileSpreadsheet,
-      },
-    ],
-  },
-  {
-    id: 'shipping',
-    title: 'ارسال',
-    items: [
-      {
-        id: 'shipping',
-        label: 'بخش ارسال',
-        shortLabel: 'ارسال',
-        icon: Truck,
-      },
-    ],
-  },
-  {
-    id: 'returns',
-    title: 'مرجوعی‌ها',
-    items: [
-      {
-        id: 'returns',
-        label: 'مرجوعی‌ها (مشترک تولید و ارسال)',
-        shortLabel: 'مرجوعی‌ها',
-        icon: RotateCcw,
-      },
-    ],
-  },
-  {
-    id: 'driver',
-    title: 'رانندگان',
-    items: [
-      {
-        id: 'driver',
-        label: 'پنل رانندگان',
-        shortLabel: 'راننده',
-        icon: Navigation,
       },
     ],
   },
@@ -176,7 +152,7 @@ const NAV_CATEGORIES: NavCategoryGroup[] = [
       },
       {
         id: 'access',
-        label: 'سطح دسترسی کاربران',
+        label: 'سطح دسترسی',
         shortLabel: 'دسترسی‌ها',
         icon: ShieldCheck,
       },
