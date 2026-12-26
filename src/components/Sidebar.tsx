@@ -305,7 +305,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={category.id}
               role="group"
               aria-label={category.title}
-              className="w-[46px] rounded-xl bg-slate-50/90 border border-slate-200/80 p-1 flex flex-col items-center gap-1 overflow-visible"
+              className="w-[46px] rounded-xl bg-slate-200/70 border border-slate-300/70 p-1 flex flex-col items-center gap-1 overflow-visible"
             >
               {category.items.map((item) => {
                 const Icon = item.icon;
