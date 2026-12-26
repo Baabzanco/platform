@@ -9,6 +9,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
+import { buildSampleSupplyOrders } from '../../data/sampleSupplyOrders';
 import { InventoryItem } from '../../types/inventory';
 import { Order } from '../../types/order';
 import {
@@ -50,12 +51,13 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [tempFilter, setTempFilter] = useState<SupplyTempFilter>('all');
+  const [showTestData, setShowTestData] = useState(true);
   const [selectedMatrixCell, setSelectedMatrixCell] = useState<{
     productKey: string;
     dateKey: string;
   } | null>(null);
 
-  const report = useMemo(
+  const liveReport = useMemo(
     () =>
       calculateSupplyDeficits(
         orders,
@@ -65,6 +67,23 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
       ),
     [orders, inventoryItems, startDateKey, horizonDaysCount]
   );
+
+  const isUsingTestData = liveReport.deficits.length === 0 && showTestData;
+
+  const sampleOrders = useMemo(
+    () => buildSampleSupplyOrders(startDateKey),
+    [startDateKey]
+  );
+
+  const report = useMemo(() => {
+    if (!isUsingTestData) return liveReport;
+    return calculateSupplyDeficits(
+      sampleOrders,
+      inventoryItems,
+      startDateKey,
+      horizonDaysCount
+    );
+  }, [isUsingTestData, liveReport, sampleOrders, inventoryItems, startDateKey, horizonDaysCount]);
 
   const availableGroups = useMemo(() => {
     const set = new Set<string>();
@@ -240,7 +259,7 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
               موجودی قابل فروش انبار پاسخگوی تمام سفارش‌های ثبت‌شده در این بازه زمانی است (یا هنوز سفارشی مازاد بر موجودی ثبت نشده است).
             </p>
           </div>
-          {onGenerateSampleData && (
+          {onGenerateSampleData ? (
             <button
               type="button"
               onClick={onGenerateSampleData}
@@ -249,6 +268,18 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
               <Plus className="w-4 h-4" />
               <span>تولید سفارش‌های نمونه ۷ روز آینده</span>
             </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedMatrixCell(null);
+                setShowTestData(true);
+              }}
+              className="h-10 px-4 rounded-lg bg-[#0f5864] text-white hover:bg-[#0b434d] text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>نمایش دیتای تست جدول</span>
+            </button>
           )}
         </section>
       ) : (
@@ -256,15 +287,34 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
         <section className="space-y-3 w-full min-w-0">
           <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden w-full min-w-0">
             <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Table2 className="w-4 h-4 text-[#0f5864] shrink-0" />
                 <h2 className="text-xs sm:text-[13px] font-bold text-slate-900">
                   جدول تامین کالاها به تفکیک تاریخ ({toPersianDigits(horizonDaysCount)} روز آینده)
                 </h2>
+                {isUsingTestData && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold whitespace-nowrap">
+                    داده تستی نمایشی
+                  </span>
+                )}
               </div>
-              <span className="text-[11px] text-slate-500">
-                روی هر عدد کلیک کنید تا سفارش‌های آن روز نمایش داده شود
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-slate-500">
+                  روی هر عدد کلیک کنید تا سفارش‌های آن روز نمایش داده شود
+                </span>
+                {isUsingTestData && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMatrixCell(null);
+                      setShowTestData(false);
+                    }}
+                    className="no-print h-7 px-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 whitespace-nowrap"
+                  >
+                    حذف دیتای تست
+                  </button>
+                )}
+              </div>
             </div>
 
             {filteredDeficits.length === 0 ? (
@@ -425,31 +475,44 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {activeMatrixCellDetail.day.orders.map((ord) => (
-                  <button
-                    key={`${ord.orderId}-${ord.deliverySlot}`}
-                    type="button"
-                    onClick={() =>
-                      onOpenOrder(ord.orderId, ord.deliveryDate)
-                    }
-                    className="px-3 py-2.5 rounded-lg bg-slate-50 hover:bg-sky-50 border border-slate-200 text-right flex items-center justify-between gap-2 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-800 truncate">
-                        {ord.customerName}
+                {activeMatrixCellDetail.day.orders.map((ord) => {
+                  const isTestOrder = ord.orderId.startsWith('supply-test-');
+                  return (
+                    <button
+                      key={`${ord.orderId}-${ord.deliverySlot}`}
+                      type="button"
+                      disabled={isTestOrder}
+                      onClick={() => {
+                        if (!isTestOrder) {
+                          onOpenOrder(ord.orderId, ord.deliveryDate);
+                        }
+                      }}
+                      className={`px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-right flex items-center justify-between gap-2 transition-colors ${
+                        isTestOrder
+                          ? 'cursor-default'
+                          : 'hover:bg-sky-50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 truncate">
+                          {ord.customerName}
+                        </div>
+                        <div className="text-[10px] text-slate-500 tabular-nums">
+                          کد {ord.orderCode} · بازه {ord.deliverySlot}
+                          {isTestOrder ? ' · نمونه تستی' : ''}
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-500 tabular-nums">
-                        کد {ord.orderCode} · بازه {ord.deliverySlot}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs font-bold text-[#0f5864] tabular-nums">
+                          {formatKgValue(ord.committedWeightKg)} کیلو
+                        </span>
+                        {!isTestOrder && (
+                          <ExternalLink className="w-3.5 h-3.5 text-[#0f5864]" />
+                        )}
                       </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-xs font-bold text-[#0f5864] tabular-nums">
-                        {formatKgValue(ord.committedWeightKg)} کیلو
-                      </span>
-                      <ExternalLink className="w-3.5 h-3.5 text-[#0f5864]" />
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
