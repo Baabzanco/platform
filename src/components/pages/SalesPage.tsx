@@ -622,7 +622,12 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                           return (
                             <tr key={item.id} className="hover:bg-slate-50/50">
                               <td className="px-5 py-2.5 font-semibold text-slate-900">
-                                {item.productName}
+                                <div>{item.productName}</div>
+                                {item.notes && (
+                                  <div className="mt-1 text-[11px] font-normal text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                                    توضیح: {item.notes}
+                                  </div>
+                                )}
                               </td>
                               <td className="tabular-nums px-4 py-2.5 text-slate-700">
                                 {formatWeight(item.requestedWeight)}
@@ -718,6 +723,11 @@ export const SalesPage: React.FC<SalesPageProps> = ({
                             {formatRial(calculateItemTotal(item))}
                           </span>
                         </div>
+                        {item.notes && (
+                          <div className="text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5">
+                            توضیح: {item.notes}
+                          </div>
+                        )}
                         <div className="tabular-nums flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
                           <span>درخواستی: {formatWeight(item.requestedWeight)}</span>
                           {item.producedWeight !== null && (

@@ -712,7 +712,14 @@ export const ShippingPage: React.FC<ShippingPageProps> = ({
                       <tbody className="divide-y divide-slate-100">
                         {order.items.map((item) => (
                           <tr key={item.id}>
-                            <td className="px-5 py-2 font-medium">{item.productName}</td>
+                            <td className="px-5 py-2 font-medium">
+                              <div>{item.productName}</div>
+                              {item.notes && (
+                                <div className="text-[11px] font-normal text-slate-600 mt-0.5">
+                                  توضیح: {item.notes}
+                                </div>
+                              )}
+                            </td>
                             <td className="tabular-nums px-5 py-2">
                               {formatWeight(item.requestedWeight)}
                             </td>

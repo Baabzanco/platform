@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   Check,
+  Edit3,
+  FileCheck2,
   Flag,
   Flame,
+  MessageSquareText,
   Plus,
   Search,
   ShoppingCart,
@@ -13,12 +18,14 @@ import {
 import { INVENTORY_CATEGORY_TABS } from '../../data/initialInventory';
 import { InventoryItem } from '../../types/inventory';
 import { formatRial } from '../../utils/formatters';
-import { toPersianDigits } from '../../utils/jalaliCalendar';
+import { formatJalaliSlash, toPersianDigits } from '../../utils/jalaliCalendar';
+import { CustomerOrderDraftDetails } from './CustomerOrderDetailsModal';
 
 export interface CatalogPickerAddPayload {
   productName: string;
   requestedWeight: number;
   unitPrice: number;
+  notes?: string;
   inventoryItem?: InventoryItem;
 }
 
@@ -27,6 +34,7 @@ interface ExistingOrderRowSummary {
   productName: string;
   requestedWeight: string;
   unitPrice: string;
+  notes?: string;
 }
 
 interface ProductCatalogPickerModalProps {
@@ -35,12 +43,22 @@ interface ProductCatalogPickerModalProps {
   existingRows: ExistingOrderRowSummary[];
   onAddProduct: (payload: CatalogPickerAddPayload) => void;
   onRemoveRow?: (rowId: string) => void;
+  onUpdateRowNote?: (rowId: string, notes: string) => void;
+  proformaOrderContext?: CustomerOrderDraftDetails | null;
+  orderNotes?: string;
+  onOrderNotesChange?: (notes: string) => void;
+  onBackToDetails?: () => void;
+  onSubmitProforma?: () => void;
+  proformaError?: string;
+  zeroStockAcknowledged?: boolean;
+  onZeroStockAcknowledgeChange?: (checked: boolean) => void;
   onClose: () => void;
 }
 
 interface ProductRowDraft {
   weight: string;
   price: string;
+  notes: string;
 }
 
 type CatalogTempTab = 'fresh' | 'frozen';
@@ -79,13 +97,13 @@ function formatKgFa(val: number): string {
 }
 
 const COLUMN_GRID_CLASS =
-  'sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_6.25rem_4.75rem_2.25rem] sm:items-center sm:gap-2';
+  'sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_6rem_4.5rem_4.5rem] sm:items-center sm:gap-2';
 
 const ColumnHeaderRow: React.FC<{ className?: string }> = ({
   className = '',
 }) => (
   <div
-    className={`hidden sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_6.25rem_4.75rem_2.25rem] items-center gap-2 px-2.5 py-2 text-[11px] font-bold text-slate-600 select-none ${className}`}
+    className={`hidden sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_6rem_4.5rem_4.5rem] items-center gap-2 px-2.5 py-2 text-[11px] font-bold text-slate-600 select-none ${className}`}
   >
     <div className="text-right">عنوان محصول</div>
     <div className="text-center leading-tight">وزن قابل سفارش</div>
@@ -101,12 +119,22 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
   existingRows,
   onAddProduct,
   onRemoveRow,
+  onUpdateRowNote,
+  proformaOrderContext = null,
+  orderNotes = '',
+  onOrderNotesChange,
+  onBackToDetails,
+  onSubmitProforma,
+  proformaError = '',
+  zeroStockAcknowledged = false,
+  onZeroStockAcknowledgeChange,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<CatalogTempTab>('fresh');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('همه اقلام');
   const [drafts, setDrafts] = useState<Record<string, ProductRowDraft>>({});
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
@@ -190,6 +218,7 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
             productName: r.productName.trim(),
             weight: safeWeight,
             price: safePrice,
+            notes: r.notes ?? '',
             lineTotal: safeWeight * safePrice,
           };
         })
@@ -233,6 +262,7 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
       drafts[item.id] ?? {
         weight: '',
         price: String(getDefaultPrice(item)),
+        notes: '',
       }
     );
   };
@@ -246,6 +276,7 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
       const current = prev[item.id] ?? {
         weight: '',
         price: String(getDefaultPrice(item)),
+        notes: '',
       };
       return {
         ...prev,
@@ -289,17 +320,25 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
       productName: item.name,
       requestedWeight: Number(weight.toFixed(2)),
       unitPrice: Math.round(price),
+      notes: draft.notes.trim() || undefined,
       inventoryItem: item,
     });
 
-    // Clear entered weight while keeping user's edited price for fast repeat adds
+    // Clear entered weight & note while keeping user's edited price for fast repeat adds
     setDrafts((prev) => ({
       ...prev,
       [item.id]: {
         weight: '',
         price: String(Math.round(price)),
+        notes: '',
       },
     }));
+    setExpandedNoteIds((prev) => {
+      if (!prev[item.id]) return prev;
+      const next = { ...prev };
+      delete next[item.id];
+      return next;
+    });
     setRowErrors((prev) => {
       const next = { ...prev };
       delete next[item.id];
@@ -560,8 +599,8 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                           {formatKgFa(item.totalWeight)}
                         </div>
 
-                        {/* 3, 4, 5: قیمت + وزن سفارش + دکمه + (stacked inline on mobile, exact columns on sm+) */}
-                        <div className="grid grid-cols-[1fr_5.25rem_2.25rem] gap-1.5 items-center sm:contents">
+                        {/* 3, 4, 5: قیمت + وزن سفارش + دکمه توضیحات و + */}
+                        <div className="grid grid-cols-[1fr_5rem_4.5rem] gap-1.5 items-center sm:contents">
                           {/* 3. قیمت */}
                           <div>
                             <label className="sm:hidden block text-[10px] font-semibold text-slate-500 mb-0.5">
@@ -601,8 +640,27 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                             />
                           </div>
 
-                          {/* 5. دکمه + */}
-                          <div className="self-end sm:self-center">
+                          {/* 5. دکمه توضیحات + دکمه + */}
+                          <div className="self-end sm:self-center flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedNoteIds((prev) => ({
+                                  ...prev,
+                                  [item.id]: !prev[item.id],
+                                }))
+                              }
+                              aria-label={`توضیحات ${item.name}`}
+                              title="نوشتن توضیحات برای این محصول"
+                              className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors shrink-0 ${
+                                draft.notes.trim() || expandedNoteIds[item.id]
+                                  ? 'bg-amber-50 border-amber-400 text-amber-700'
+                                  : 'bg-white border-slate-200 text-slate-500 hover:text-[#0f5864] hover:border-slate-300'
+                              }`}
+                            >
+                              <MessageSquareText className="w-3.5 h-3.5" />
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleAddItem(item)}
@@ -624,6 +682,21 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                         </div>
                       </div>
 
+                      {(expandedNoteIds[item.id] || draft.notes.trim() !== '') && (
+                        <div className="mt-1.5 pt-1.5 border-t border-slate-100">
+                          <input
+                            type="text"
+                            value={draft.notes}
+                            onChange={(e) =>
+                              setDraftField(item, 'notes', e.target.value)
+                            }
+                            onKeyDown={handleKeyDownAdd}
+                            placeholder={`توضیحات برای ${item.name} (مثلاً: خردشده، بدون چربی، بسته‌بندی وکیوم...)`}
+                            className="w-full h-7 px-2.5 text-[11px] bg-amber-50/40 border border-amber-200 rounded-md focus:outline-none focus:border-[#0f5864] focus:bg-white placeholder:text-slate-400"
+                          />
+                        </div>
+                      )}
+
                       {rowError && (
                         <div className="mt-1 text-[10px] font-bold text-red-600">
                           {rowError}
@@ -638,7 +711,7 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
         </div>
 
         {/* LEFT PANE (RTL second): سبد سفارش (Live Order Basket) */}
-        <aside className="lg:w-[310px] xl:w-[330px] shrink-0 border-t lg:border-t-0 lg:border-r border-slate-200 bg-slate-50 flex flex-col max-h-[34vh] lg:max-h-none">
+        <aside className="lg:w-[340px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-r border-slate-200 bg-slate-50 flex flex-col max-h-[42vh] lg:max-h-none">
           {/* Basket Header */}
           <div className="px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
@@ -666,6 +739,38 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
             </button>
           </div>
 
+          {/* Customer Order Context Summary (in Direct Proforma Mode) */}
+          {proformaOrderContext && (
+            <div className="px-3.5 py-2.5 bg-[#0f5864]/5 border-b border-slate-200 space-y-1 text-[11px] shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-900 truncate">
+                  خریدار: {proformaOrderContext.customerName}
+                </span>
+                {onBackToDetails && (
+                  <button
+                    type="button"
+                    onClick={onBackToDetails}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0f5864] hover:underline shrink-0"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    ویرایش جزئیات
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-600 tabular-nums">
+                <span>
+                  تاریخ: <strong dir="ltr">{formatJalaliSlash(proformaOrderContext.deliveryDate)}</strong>
+                </span>
+                <span>
+                  ساعت: <strong>{proformaOrderContext.deliverySlot}</strong>
+                </span>
+              </div>
+              <div className="text-slate-500 truncate">
+                آدرس: {proformaOrderContext.address}
+              </div>
+            </div>
+          )}
+
           {/* Basket Items List */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {cartItems.length === 0 ? (
@@ -685,7 +790,7 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                 return (
                   <div
                     key={row.key}
-                    className={`rounded-lg border px-2.5 py-2 flex items-start justify-between gap-2 ${
+                    className={`rounded-lg border px-2.5 py-2 space-y-1.5 ${
                       rowEmergency
                         ? 'bg-rose-50/70 border-rose-300 border-r-4 border-r-rose-500'
                         : rowPriority
@@ -693,41 +798,56 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
                           : 'bg-white border-slate-200'
                     }`}
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-bold text-slate-900 leading-snug flex items-center gap-1 truncate">
-                        {rowEmergency && (
-                          <Flame className="w-3 h-3 text-rose-600 shrink-0" />
-                        )}
-                        {rowPriority && (
-                          <Flag className="w-3 h-3 text-amber-600 shrink-0" />
-                        )}
-                        <span className="truncate">{row.productName}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-600 tabular-nums flex flex-wrap items-center gap-x-1.5">
-                        <span className="font-bold text-[#0f5864]">
-                          {formatKgFa(row.weight)}
-                        </span>
-                        <span aria-hidden="true" className="text-slate-300">
-                          ×
-                        </span>
-                        <span>{formatRial(row.price)}</span>
-                      </div>
-                      {row.lineTotal > 0 && (
-                        <div className="text-[11px] font-bold text-slate-800 tabular-nums">
-                          {formatRial(row.lineTotal)}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-bold text-slate-900 leading-snug flex items-center gap-1 truncate">
+                          {rowEmergency && (
+                            <Flame className="w-3 h-3 text-rose-600 shrink-0" />
+                          )}
+                          {rowPriority && (
+                            <Flag className="w-3 h-3 text-amber-600 shrink-0" />
+                          )}
+                          <span className="truncate">{row.productName}</span>
                         </div>
+                        <div className="text-[11px] text-slate-600 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                          <span className="font-bold text-[#0f5864]">
+                            {formatKgFa(row.weight)}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300">
+                            ×
+                          </span>
+                          <span>{formatRial(row.price)}</span>
+                        </div>
+                        {row.lineTotal > 0 && (
+                          <div className="text-[11px] font-bold text-slate-800 tabular-nums">
+                            {formatRial(row.lineTotal)}
+                          </div>
+                        )}
+                      </div>
+
+                      {onRemoveRow && row.rowId && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveRow(row.rowId!)}
+                          aria-label={`حذف ${row.productName} از سبد`}
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
 
-                    {onRemoveRow && row.rowId && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveRow(row.rowId!)}
-                        aria-label={`حذف ${row.productName} از سبد`}
-                        className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    {/* Per-Product Note Input directly in Basket */}
+                    {onUpdateRowNote && row.rowId && (
+                      <div>
+                        <input
+                          type="text"
+                          value={row.notes}
+                          onChange={(e) => onUpdateRowNote(row.rowId!, e.target.value)}
+                          placeholder="توضیحات این محصول (اختیاری)..."
+                          className="w-full h-7 px-2 text-[11px] bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#0f5864] focus:bg-white placeholder:text-slate-400"
+                        />
+                      </div>
                     )}
                   </div>
                 );
@@ -735,8 +855,52 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
             )}
           </div>
 
-          {/* Basket Summary & Actions */}
+          {/* Basket Summary, Order Notes & Actions */}
           <div className="p-3 border-t border-slate-200 bg-white space-y-2.5 shrink-0">
+            {onOrderNotesChange && (
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  توضیحات سفارش
+                </label>
+                <textarea
+                  rows={2}
+                  value={orderNotes}
+                  onChange={(e) => onOrderNotesChange(e.target.value)}
+                  placeholder="توضیحات کلی سفارش برای واحد تولید و ارسال..."
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0f5864] focus:bg-white resize-none"
+                />
+              </div>
+            )}
+
+            {/* Zero-Stock Confirmation in Direct Proforma Mode */}
+            {proformaOrderContext &&
+              cartItems.some((c) => {
+                const inv = inventoryByName.get(normalizePersian(c.productName));
+                return Boolean(inv && inv.totalWeight <= 0);
+              }) && (
+                <label className="flex items-start gap-2 p-2 rounded-lg bg-red-50 border border-red-200 text-[10px] text-red-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={zeroStockAcknowledged}
+                    onChange={(e) =>
+                      onZeroStockAcknowledgeChange?.(e.target.checked)
+                    }
+                    className="mt-0.5 w-3.5 h-3.5 accent-red-600 shrink-0"
+                  />
+                  <span className="leading-relaxed font-semibold">
+                    کالای ناموجود در سبد هست؛ به مشتری اعلام شد که تامین آن تضمینی
+                    نیست.
+                  </span>
+                </label>
+              )}
+
+            {proformaError && (
+              <div className="px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-[11px] font-semibold text-red-700 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{proformaError}</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between text-xs tabular-nums">
               <span className="text-slate-500 font-semibold">جمع کل سبد:</span>
               <strong className="text-[#0f5864] text-sm">
@@ -744,24 +908,45 @@ export const ProductCatalogPickerModal: React.FC<ProductCatalogPickerModalProps>
               </strong>
             </div>
 
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-9 px-3 rounded-lg bg-[#0f5864] hover:bg-[#0b434d] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <Check className="w-4 h-4 shrink-0" />
-                <span>تایید و بازگشت به سفارش</span>
-              </button>
+            {proformaOrderContext && onSubmitProforma ? (
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <button
+                  type="button"
+                  onClick={onSubmitProforma}
+                  className="h-9 px-3 rounded-lg bg-[#0f5864] hover:bg-[#0b434d] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <FileCheck2 className="w-4 h-4 shrink-0" />
+                  <span>ثبت پیش‌فاکتور</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-9 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                بستن
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={onBackToDetails ?? onClose}
+                  className="h-9 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  {onBackToDetails ? 'بازگشت' : 'بستن'}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-9 px-3 rounded-lg bg-[#0f5864] hover:bg-[#0b434d] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>تایید و بازگشت به سفارش</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-9 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  بستن
+                </button>
+              </div>
+            )}
           </div>
         </aside>
       </div>

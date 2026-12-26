@@ -590,7 +590,12 @@ export const ManagementPage: React.FC<ManagementPageProps> = ({
                           {order.items.map((item) => (
                             <tr key={item.id}>
                               <td className="px-3.5 py-2 font-semibold text-slate-900">
-                                {item.productName}
+                                <div>{item.productName}</div>
+                                {item.notes && (
+                                  <div className="mt-1 text-[11px] font-normal text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                                    توضیح: {item.notes}
+                                  </div>
+                                )}
                               </td>
                               <td className="tabular-nums px-3.5 py-2 text-slate-700">
                                 {formatWeight(getFinanceWeight(item))}

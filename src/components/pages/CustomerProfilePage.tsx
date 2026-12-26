@@ -1330,6 +1330,16 @@ export const CustomerProfilePage: React.FC<CustomerProfilePageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
+                    {accountingEntries.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-10 text-center text-xs font-semibold text-slate-500 bg-white border-b border-slate-300"
+                        >
+                          هنوز هیچ سفارش یا سند حسابداری برای این طرف حساب ثبت نشده است.
+                        </td>
+                      </tr>
+                    )}
                     {accountingEntries.map((entry, idx) => {
                       const isBalanceRow = entry.kind === 'balance';
                       const isDebitRow = entry.kind === 'debit';

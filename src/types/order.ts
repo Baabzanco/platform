@@ -51,6 +51,7 @@ export interface OrderItem {
   deliveredWeight: number | null;
   returnedWeight: number;
   unitPrice: number; // Rials per kg
+  notes?: string;
 }
 
 export interface RejectionRecord {
@@ -210,6 +211,7 @@ export interface CreateOrderItemInput {
   productName: string;
   requestedWeight: number;
   unitPrice: number;
+  notes?: string;
 }
 
 export interface CreateOrderInput {

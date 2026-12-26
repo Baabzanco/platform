@@ -9,6 +9,10 @@ import { EmergencySalesBanner } from './components/EmergencySalesBanner';
 import { OnlineBoardSidebar } from './components/OnlineBoardSidebar';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
+import {
+  CustomerOrderDetailsModal,
+  CustomerOrderDraftDetails,
+} from './components/modals/CustomerOrderDetailsModal';
 import { DriverOrderModal } from './components/modals/DriverOrderModal';
 import { InPersonOrderDetailModal } from './components/modals/InPersonOrderDetailModal';
 import {
@@ -18,6 +22,11 @@ import {
 import { NewInPersonSaleModal } from './components/modals/NewInPersonSaleModal';
 import { NewInvoiceModal } from './components/modals/NewInvoiceModal';
 import { OrderDetailModal } from './components/modals/OrderDetailModal';
+import {
+  CatalogPickerAddPayload,
+  ProductCatalogPickerModal,
+} from './components/modals/ProductCatalogPickerModal';
+import { playWarningBeep } from './utils/audioSynth';
 import {
   DeliveryModal,
   DiscrepancyModal,
@@ -56,6 +65,7 @@ import { useProductPhotosStore } from './hooks/useProductPhotosStore';
 import { useTrainingVideosStore } from './hooks/useTrainingVideosStore';
 import { CustomerRecord } from './types/customer';
 import {
+  CreateOrderInput,
   Department,
   Order,
   OrderItem,
@@ -131,7 +141,6 @@ export default function App() {
     resubmitOrderToProduction,
     approveManagementOrder,
     returnOrderToSales,
-    seedSampleSupplyOrders,
     resetDemoData,
   } = useOrderStore();
 
@@ -266,6 +275,29 @@ export default function App() {
     editingOrder: Order | null;
     preselectedCustomer?: CustomerRecord | null;
   }>({ open: false, editingOrder: null, preselectedCustomer: null });
+  const [proformaCustomerTarget, setProformaCustomerTarget] =
+    useState<CustomerRecord | null>(null);
+  const [proformaCatalogState, setProformaCatalogState] = useState<{
+    open: boolean;
+    details: CustomerOrderDraftDetails | null;
+    rows: Array<{
+      rowId: string;
+      productName: string;
+      requestedWeight: string;
+      unitPrice: string;
+      notes?: string;
+    }>;
+    orderNotes: string;
+    zeroStockAcknowledged: boolean;
+    error: string;
+  }>({
+    open: false,
+    details: null,
+    rows: [],
+    orderNotes: '',
+    zeroStockAcknowledged: false,
+    error: '',
+  });
   const [inPersonSaleModalOpen, setInPersonSaleModalOpen] = useState(false);
   const [inPersonPreselectedCustomer, setInPersonPreselectedCustomer] =
     useState<CustomerRecord | null>(null);
@@ -607,6 +639,8 @@ export default function App() {
 
   const hasSubModalOpen =
     invoiceModalState.open ||
+    proformaCustomerTarget !== null ||
+    proformaCatalogState.open ||
     inPersonSaleModalOpen ||
     returnToSalesTarget !== null ||
     weightTarget !== null ||
@@ -1105,7 +1139,6 @@ export default function App() {
                   setActivePage('inventory');
                 }
               }}
-              onGenerateSampleData={seedSampleSupplyOrders}
               onPrint={handlePrintAll}
             />
           )}
@@ -1371,13 +1404,9 @@ export default function App() {
                 onAddEvent={addEvent}
                 onAddCallLog={addCallLog}
                 onSendSms={sendSmsBulk}
-                onOpenNewInvoice={(cust) =>
-                  setInvoiceModalState({
-                    open: true,
-                    editingOrder: null,
-                    preselectedCustomer: cust,
-                  })
-                }
+                onOpenNewInvoice={(cust) => {
+                  setProformaCustomerTarget(cust);
+                }}
                 onNotify={pushToast}
               />
             ) : (
@@ -1739,6 +1768,243 @@ export default function App() {
             setSelectedDateKey(input.deliveryDate);
           }
         }}
+      />
+
+      {/* Counterparty Profile Step 1: Order Details Modal (جزییات سفارش) */}
+      <CustomerOrderDetailsModal
+        open={proformaCustomerTarget !== null}
+        customer={proformaCustomerTarget}
+        defaultDateKey={selectedDateKey}
+        defaultSalesRepName={currentUser?.fullName ?? 'امیر مرادصالح'}
+        onClose={() => setProformaCustomerTarget(null)}
+        onStartOrder={(details) => {
+          setProformaCustomerTarget(null);
+          setProformaCatalogState((prev) => ({
+            open: true,
+            details,
+            rows: prev.details?.customerId === details.customerId ? prev.rows : [],
+            orderNotes:
+              prev.details?.customerId === details.customerId ? prev.orderNotes : '',
+            zeroStockAcknowledged: false,
+            error: '',
+          }));
+        }}
+      />
+
+      {/* Counterparty Profile Step 2: Product Catalog Picker + Direct Proforma Submission */}
+      <ProductCatalogPickerModal
+        open={proformaCatalogState.open}
+        inventoryItems={inventoryItems}
+        existingRows={proformaCatalogState.rows}
+        proformaOrderContext={proformaCatalogState.details}
+        orderNotes={proformaCatalogState.orderNotes}
+        onOrderNotesChange={(orderNotes) =>
+          setProformaCatalogState((prev) => ({ ...prev, orderNotes }))
+        }
+        proformaError={proformaCatalogState.error}
+        zeroStockAcknowledged={proformaCatalogState.zeroStockAcknowledged}
+        onZeroStockAcknowledgeChange={(checked) =>
+          setProformaCatalogState((prev) => ({
+            ...prev,
+            zeroStockAcknowledged: checked,
+            error: checked ? '' : prev.error,
+          }))
+        }
+        onBackToDetails={() => {
+          const custId = proformaCatalogState.details?.customerId;
+          const matched = custId
+            ? customers.find((c) => c.id === custId) ?? null
+            : null;
+          setProformaCatalogState((prev) => ({ ...prev, open: false }));
+          if (matched) {
+            setProformaCustomerTarget(matched);
+          }
+        }}
+        onAddProduct={(payload: CatalogPickerAddPayload) => {
+          setProformaCatalogState((prev) => {
+            const norm = (t: string) =>
+              t.trim().toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ').replace(/\s+/g, ' ');
+            const matchIdx = prev.rows.findIndex(
+              (r) =>
+                norm(r.productName) === norm(payload.productName) &&
+                Math.round(parseFloat(r.unitPrice)) === payload.unitPrice &&
+                (r.notes ?? '').trim() === (payload.notes ?? '').trim()
+            );
+            const nextRows =
+              matchIdx >= 0
+                ? prev.rows.map((r, i) =>
+                    i === matchIdx
+                      ? {
+                          ...r,
+                          requestedWeight: String(
+                            Number(
+                              (
+                                (parseFloat(r.requestedWeight) || 0) +
+                                payload.requestedWeight
+                              ).toFixed(2)
+                            )
+                          ),
+                        }
+                      : r
+                  )
+                : [
+                    ...prev.rows,
+                    {
+                      rowId: `pf-row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      productName: payload.productName,
+                      requestedWeight: String(payload.requestedWeight),
+                      unitPrice: String(payload.unitPrice),
+                      notes: payload.notes ?? '',
+                    },
+                  ];
+            return {
+              ...prev,
+              rows: nextRows,
+              error: '',
+              zeroStockAcknowledged: false,
+            };
+          });
+
+          const inv = payload.inventoryItem;
+          if (inv && inv.totalWeight <= 0) {
+            playWarningBeep();
+            pushToast(
+              `هشدار عدم موجودی: ${inv.name}`,
+              'موجودی این کالا صفر است. لطفاً به مشتری اعلام شود که تامین این کالا تضمینی نیست و ممکن است سفارش به دلیل عدم موجودی کنسل شود.',
+              'آلارم موجودی انبار',
+              'danger'
+            );
+          }
+        }}
+        onRemoveRow={(rowId) => {
+          setProformaCatalogState((prev) => ({
+            ...prev,
+            rows: prev.rows.filter((r) => r.rowId !== rowId),
+            error: '',
+          }));
+        }}
+        onUpdateRowNote={(rowId, notesVal) => {
+          setProformaCatalogState((prev) => ({
+            ...prev,
+            rows: prev.rows.map((r) =>
+              r.rowId === rowId ? { ...r, notes: notesVal } : r
+            ),
+          }));
+        }}
+        onSubmitProforma={() => {
+          const { details, rows, orderNotes, zeroStockAcknowledged } =
+            proformaCatalogState;
+          if (!details) return;
+
+          if (rows.length === 0) {
+            setProformaCatalogState((prev) => ({
+              ...prev,
+              error: 'لطفاً حداقل یک محصول به سبد سفارش اضافه کنید.',
+            }));
+            return;
+          }
+
+          const norm = (t: string) =>
+            t.trim().toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ').replace(/\s+/g, ' ');
+          const hasZeroStock = rows.some((r) => {
+            const inv = inventoryItems.find(
+              (i) => norm(i.name) === norm(r.productName)
+            );
+            return Boolean(inv && inv.totalWeight <= 0);
+          });
+
+          if (hasZeroStock && !zeroStockAcknowledged) {
+            playWarningBeep();
+            setProformaCatalogState((prev) => ({
+              ...prev,
+              error:
+                'پیش از ثبت نهایی، لطفاً تاییدیه اطلاع‌رسانی کالای ناموجود به مشتری را تیک بزنید.',
+            }));
+            return;
+          }
+
+          const parsedItems = rows.map((r) => ({
+            productName: r.productName.trim(),
+            requestedWeight: Number(
+              (parseFloat(r.requestedWeight) || 0).toFixed(2)
+            ),
+            unitPrice: Math.round(parseFloat(r.unitPrice) || 0),
+            notes: r.notes?.trim() || undefined,
+          }));
+
+          const input: CreateOrderInput = {
+            customerId: details.customerId,
+            customerName: details.customerName,
+            customerPhone: details.customerPhone,
+            customerStanding: details.customerStanding,
+            customerStandingLabel: details.customerStandingLabel,
+            salesRepName: details.salesRepName,
+            district: details.district,
+            address: details.address,
+            deliveryDate: details.deliveryDate,
+            deliverySlot: details.deliverySlot,
+            notes: orderNotes.trim(),
+            items: parsedItems,
+          };
+
+          const fulfillmentType = determineOrderFulfillmentType(
+            input.items,
+            inventoryItems
+          );
+          createOrder({ ...input, fulfillmentType });
+
+          const exhaustedEmergencyItems = recordEmergencyProductSales(
+            input.items.map((it) => ({
+              productName: it.productName,
+              weightKg: it.requestedWeight,
+            })),
+            details.salesRepName || currentUser?.fullName || 'امیر مرادصالح'
+          );
+          if (exhaustedEmergencyItems.length > 0) {
+            pushToast(
+              'سهمیه فروش اورژانسی تکمیل شد',
+              `مقدار فروش اورژانسی ${exhaustedEmergencyItems.join('، ')} به پایان رسید و از نوار فروش اورژانسی حذف شد.`,
+              'فروش اورژانسی',
+              'info'
+            );
+          }
+
+          const totalWeight = Number(
+            input.items
+              .reduce((sum, it) => sum + it.requestedWeight, 0)
+              .toFixed(2)
+          );
+          addEvent(details.customerId, {
+            title: `ثبت پیش‌فاکتور / سفارش جدید (${input.items.length} قلم · ${totalWeight} کیلو)`,
+            description:
+              input.notes.trim() ||
+              'پیش‌فاکتور جدید از طریق پروفایل طرف حساب ثبت و وارد فرآیند فروش شد.',
+            type: 'financial',
+          });
+
+          if (input.deliveryDate !== selectedDateKey) {
+            setSelectedDateKey(input.deliveryDate);
+          }
+
+          setProformaCatalogState({
+            open: false,
+            details: null,
+            rows: [],
+            orderNotes: '',
+            zeroStockAcknowledged: false,
+            error: '',
+          });
+        }}
+        onClose={() =>
+          setProformaCatalogState({
+            open: false,
+            details: null,
+            rows: [],
+            orderNotes: '',
+            zeroStockAcknowledged: false,
+            error: '',
+          })
+        }
       />
 
       {/* In-Person Sales: Create New Walk-In Sale Modal */}

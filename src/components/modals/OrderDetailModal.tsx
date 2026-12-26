@@ -887,6 +887,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                                 {formatWeight(item.requestedWeight)}
                               </strong>
                             </div>
+                            {item.notes && (
+                              <div className="mt-1 text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 leading-snug">
+                                توضیح محصول: {item.notes}
+                              </div>
+                            )}
                           </div>
                           {weighed && (
                             <span className="tabular-nums inline-flex items-center gap-1 bg-white/90 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-lg text-xs font-bold shrink-0">
@@ -978,6 +983,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                                   </span>
                                 )}
                               </div>
+                              {item.notes && (
+                                <div className="mt-1 text-[11px] font-normal text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                                  توضیح: {item.notes}
+                                </div>
+                              )}
                             </td>
                             <td
                               className={`tabular-nums px-5 py-3 ${
@@ -1052,6 +1062,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                             {formatRial(calculateItemTotal(item))}
                           </span>
                         </div>
+                        {item.notes && (
+                          <div className="text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 leading-snug">
+                            توضیح: {item.notes}
+                          </div>
+                        )}
                         <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 tabular-nums">
                           <div>
                             درخواستی: <strong className="text-slate-800">{formatWeight(item.requestedWeight)}</strong>
@@ -1122,7 +1137,14 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
                         return (
                           <tr key={item.id} className="hover:bg-slate-50/60">
-                            <td className="px-5 py-3 font-medium text-slate-900">{item.productName}</td>
+                            <td className="px-5 py-3 font-medium text-slate-900">
+                              <div>{item.productName}</div>
+                              {item.notes && (
+                                <div className="mt-1 text-[11px] font-normal text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                                  توضیح: {item.notes}
+                                </div>
+                              )}
+                            </td>
                             <td className="tabular-nums px-5 py-3 text-slate-600">
                               {formatWeight(item.requestedWeight)}
                             </td>
@@ -1205,6 +1227,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                           <div className="tabular-nums text-xs text-slate-500 mt-0.5">
                             درخواستی: {formatWeight(item.requestedWeight)}
                           </div>
+                          {item.notes && (
+                            <div className="mt-1 text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5">
+                              توضیح: {item.notes}
+                            </div>
+                          )}
                         </div>
 
                         <div className="tabular-nums text-left shrink-0">
@@ -1257,7 +1284,14 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
                         return (
                           <tr key={item.id} className="hover:bg-slate-50/60">
-                            <td className="px-5 py-3 font-medium text-slate-900">{item.productName}</td>
+                            <td className="px-5 py-3 font-medium text-slate-900">
+                              <div>{item.productName}</div>
+                              {item.notes && (
+                                <div className="mt-1 text-[11px] font-normal text-amber-800 bg-amber-50/80 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                                  توضیح: {item.notes}
+                                </div>
+                              )}
+                            </td>
                             <td className="tabular-nums px-5 py-3 text-slate-600">
                               {formatWeight(item.requestedWeight)}
                             </td>

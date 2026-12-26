@@ -36,7 +36,7 @@ export const PERSIAN_MONTHS = [
   'اسفند',
 ] as const;
 
-function getJalaliMonthDays(year: number, month: number): number {
+export function getJalaliMonthDays(year: number, month: number): number {
   if (month <= 6) return 31;
   if (month <= 11) return 30;
   // Standard 33-year leap cycle check for Esfand
@@ -49,6 +49,28 @@ export function formatJalaliKey(date: JalaliDate): string {
   const m = String(date.month).padStart(2, '0');
   const d = String(date.day).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function parseJalaliKey(dateKey: string): JalaliDate | null {
+  const cleaned = dateKey.trim().replace(/\//g, '-');
+  const parts = cleaned.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return null;
+  }
+  const [year, month, day] = parts;
+  if (month < 1 || month > 12 || day < 1 || day > getJalaliMonthDays(year, month)) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+export function formatJalaliSlash(dateOrKey: JalaliDate | string): string {
+  if (typeof dateOrKey === 'string') {
+    const parsed = parseJalaliKey(dateOrKey);
+    if (!parsed) return dateOrKey.replace(/-/g, '/');
+    return `${parsed.year}/${String(parsed.month).padStart(2, '0')}/${String(parsed.day).padStart(2, '0')}`;
+  }
+  return `${dateOrKey.year}/${String(dateOrKey.month).padStart(2, '0')}/${String(dateOrKey.day).padStart(2, '0')}`;
 }
 
 export function toPersianDigits(input: string | number): string {
@@ -102,6 +124,39 @@ export const REFERENCE_WEEK_START: JalaliDate = {
 };
 
 export const DEFAULT_SELECTED_DATE_KEY = '1405-09-01'; // یکشنبه ۱ آذر
+
+function compareJalali(a: JalaliDate, b: JalaliDate): number {
+  if (a.year !== b.year) return a.year - b.year;
+  if (a.month !== b.month) return a.month - b.month;
+  return a.day - b.day;
+}
+
+function jalaliDayDiff(from: JalaliDate, to: JalaliDate): number {
+  const cmp = compareJalali(from, to);
+  if (cmp === 0) return 0;
+
+  const sign = cmp < 0 ? 1 : -1;
+  let start = cmp < 0 ? { ...from } : { ...to };
+  const end = cmp < 0 ? to : from;
+
+  let days = 0;
+  while (start.year < end.year || (start.year === end.year && start.month < end.month)) {
+    days += getJalaliMonthDays(start.year, start.month) - start.day + 1;
+    start.day = 1;
+    start.month += 1;
+    if (start.month > 12) {
+      start.month = 1;
+      start.year += 1;
+    }
+  }
+  days += end.day - start.day;
+  return sign * days;
+}
+
+export function getJalaliWeekdayIndex(date: JalaliDate): number {
+  const diff = jalaliDayDiff(REFERENCE_WEEK_START, date);
+  return ((diff % 7) + 7) % 7;
+}
 
 export function getWeekDays(weekOffset: number): CalendarDayInfo[] {
   const weekStart = addJalaliDays(REFERENCE_WEEK_START, weekOffset * 7);

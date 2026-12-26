@@ -373,6 +373,7 @@ interface InvoiceDraftRow {
   productName: string;
   requestedWeight: string;
   unitPrice: string;
+  notes?: string;
 }
 
 interface NewInvoiceModalProps {
@@ -465,6 +466,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       productName: defaultProd.name,
       requestedWeight: '10',
       unitPrice: String(defaultProd.defaultUnitPrice),
+      notes: '',
     };
   };
 
@@ -492,6 +494,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
           productName: item.productName,
           requestedWeight: String(item.requestedWeight),
           unitPrice: String(item.unitPrice),
+          notes: item.notes ?? '',
         }))
       );
       setZeroStockAcknowledged(false);
@@ -687,7 +690,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
 
   const handleRowChange = (
     rowId: string,
-    field: 'productName' | 'requestedWeight' | 'unitPrice',
+    field: 'productName' | 'requestedWeight' | 'unitPrice' | 'notes',
     value: string
   ) => {
     setError('');
@@ -707,7 +710,8 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
       const matchIndex = prev.findIndex(
         (r) =>
           normalizePersian(r.productName) === normalizedTarget &&
-          Math.round(parseFloat(r.unitPrice)) === payload.unitPrice
+          Math.round(parseFloat(r.unitPrice)) === payload.unitPrice &&
+          (r.notes ?? '').trim() === (payload.notes ?? '').trim()
       );
 
       if (matchIndex >= 0) {
@@ -731,6 +735,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
           productName: payload.productName,
           requestedWeight: String(payload.requestedWeight),
           unitPrice: String(payload.unitPrice),
+          notes: payload.notes ?? '',
         },
       ];
     });
@@ -794,6 +799,7 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
         productName: row.productName.trim(),
         requestedWeight: Number(weight.toFixed(2)),
         unitPrice: Math.round(price),
+        notes: row.notes?.trim() || undefined,
       });
     }
 
@@ -1391,6 +1397,18 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
                         </div>
                       )}
 
+                    <div>
+                      <input
+                        type="text"
+                        value={row.notes ?? ''}
+                        onChange={(e) =>
+                          handleRowChange(row.rowId, 'notes', e.target.value)
+                        }
+                        placeholder="توضیحات اختصاصی این محصول (اختیاری)..."
+                        className="w-full h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0f5864] placeholder:text-slate-400"
+                      />
+                    </div>
+
                     <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/70">
                       <span>جمع مبلغ ردیف {toPersianDigits(idx + 1)}</span>
                       <span className="tabular-nums font-bold text-slate-800">
@@ -1525,6 +1543,11 @@ export const NewInvoiceModal: React.FC<NewInvoiceModalProps> = ({
         existingRows={rows}
         onAddProduct={handleAddFromCatalog}
         onRemoveRow={handleRemoveRow}
+        onUpdateRowNote={(rowId, noteVal) =>
+          handleRowChange(rowId, 'notes', noteVal)
+        }
+        orderNotes={notes}
+        onOrderNotesChange={setNotes}
         onClose={() => setCatalogPickerOpen(false)}
       />
     </div>

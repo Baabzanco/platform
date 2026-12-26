@@ -5,7 +5,6 @@ import {
   INITIAL_ORDERS,
   SNAPP_DRIVER_NAME,
 } from '../data/initialOrders';
-import { SAMPLE_SUPPLY_ORDERS } from '../data/sampleSupplyOrders';
 import {
   CreateInPersonSaleInput,
   CreateOrderInput,
@@ -31,8 +30,12 @@ import {
   toPersianDigits,
 } from '../utils/jalaliCalendar';
 
-const STORAGE_KEY = 'order_workflow_ts_state_v5';
-const LEGACY_STORAGE_KEY = 'order_workflow_ts_state_v4';
+const STORAGE_KEY = 'order_workflow_ts_state_v6';
+const LEGACY_STORAGE_KEYS = [
+  'order_workflow_ts_state_v4',
+  'order_workflow_ts_state_v5',
+  'supply_sample_seeded_v1',
+];
 
 interface PersistedState {
   orders: Order[];
@@ -91,30 +94,16 @@ function normalizeOrders(orders: Order[]): Order[] {
 
 function loadInitialState(): PersistedState {
   try {
-    if (localStorage.getItem(LEGACY_STORAGE_KEY)) {
-      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      if (localStorage.getItem(legacyKey)) {
+        localStorage.removeItem(legacyKey);
+      }
     }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       if (Array.isArray(parsed.orders) && parsed.unreadByDept) {
         const normalized = normalizeOrders(parsed.orders);
-        if (
-          normalized.length === 0 &&
-          !localStorage.getItem('supply_sample_seeded_v1')
-        ) {
-          localStorage.setItem('supply_sample_seeded_v1', '1');
-          return {
-            orders: SAMPLE_SUPPLY_ORDERS,
-            unreadByDept: {
-              sales: [],
-              management: [],
-              production: [],
-              finance: [],
-              shipping: [],
-            },
-          };
-        }
         return {
           orders: normalized,
           unreadByDept: {
@@ -316,6 +305,7 @@ export function useOrderStore() {
           deliveredWeight: null,
           returnedWeight: 0,
           unitPrice: item.unitPrice,
+          notes: item.notes?.trim() || undefined,
         })),
       };
 
@@ -402,6 +392,7 @@ export function useOrderStore() {
               deliveredWeight: null,
               returnedWeight: 0,
               unitPrice: item.unitPrice,
+              notes: item.notes?.trim() || undefined,
             })),
           };
         })
@@ -1773,24 +1764,12 @@ export function useOrderStore() {
   );
 
   const seedSampleSupplyOrders = useCallback(() => {
-    setOrders((prev) => {
-      const existingIds = new Set(prev.map((o) => o.id));
-      const toAdd = SAMPLE_SUPPLY_ORDERS.filter((o) => !existingIds.has(o.id));
-      if (toAdd.length === 0) return prev;
-      return [...prev, ...toAdd];
-    });
-    localStorage.setItem('supply_sample_seeded_v1', '1');
-    pushToast(
-      'داده‌های نمونه تأمین بارگذاری شد',
-      'سفارش‌ها و مراسم‌های ۷ روز آینده جهت بررسی کسری خالص موجودی اضافه شدند.',
-      'مدیریت تأمین',
-      'success'
-    );
-  }, [pushToast]);
+    // Disabled intentionally so no sample orders are added
+  }, []);
 
-  // 16. Reset demo dataset
+  // 16. Clear all orders
   const resetDemoData = useCallback(() => {
-    setOrders(INITIAL_ORDERS);
+    setOrders([]);
     setUnreadByDept({
       sales: [],
       management: [],
@@ -1799,10 +1778,13 @@ export function useOrderStore() {
       shipping: [],
     });
     localStorage.removeItem(STORAGE_KEY);
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(legacyKey);
+    }
     pushToast(
-      'بازنشانی داده‌ها انجام شد',
-      'تمامی سفارش‌ها و وضعیت‌های سامانه به حالت اولیه بازگردانده شدند.',
-      'داده‌های نمونه بارگذاری شد',
+      'پاک‌سازی سفارش‌ها انجام شد',
+      'تمامی سفارش‌ها و وضعیت‌های مربوطه از سامانه پاک شدند.',
+      'سامانه بدون سفارش',
       'info'
     );
   }, [pushToast]);

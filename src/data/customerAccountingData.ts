@@ -1443,119 +1443,37 @@ export function getCustomerAccountingEntries(
   liveOrders?: Order[]
 ): CustomerAccountingEntry[] {
   const liveReturnSpecs = buildLiveReturnSpecsForCustomer(customer, liveOrders);
+  const liveInvoiceSpecs: RawLedgerSpec[] = [];
 
-  const seeded = SEEDED_SPECS_BY_CUSTOMER_ID[customer.id];
-  if (seeded) {
-    const historicalSpecs = buildHistoricalSampleSpecs(customer, seeded.length);
-    return buildLedger(
-      customer.id,
-      customer,
-      [...historicalSpecs, ...seeded, ...liveReturnSpecs],
-      liveOrders
-    );
-  }
+  if (liveOrders && liveOrders.length > 0) {
+    for (const order of liveOrders) {
+      if (!orderMatchesCustomer(order, customer)) continue;
+      if (order.status === 'rejected') continue;
 
-  const baseOrderNum = String(
-    103600 + (parseInt(customer.accountCode, 10) % 300 || 25)
-  );
+      const totalRial = order.items.reduce((sum, item) => {
+        const w =
+          item.deliveredWeight ??
+          item.revisedWeight ??
+          item.producedWeight ??
+          item.requestedWeight;
+        return sum + Math.round(w * item.unitPrice);
+      }, 0);
 
-  if (
-    customer.credit.paymentMode === 'cash' ||
-    customer.credit.usedCreditRial <= 0
-  ) {
-    const fallbackCashSpecs: RawLedgerSpec[] = [
-      {
-        date: '1405/09/01',
-        title: `ایجاد فاکتور با شماره سفارش ${baseOrderNum}`,
-        debitRial: 85_000_000,
+      liveInvoiceSpecs.push({
+        date: (order.deliveryDate || '1405-09-01').replace(/-/g, '/'),
+        title: `ایجاد فاکتور با شماره سفارش ${order.code}`,
+        debitRial: totalRial,
         kind: 'debit',
-        orderCode: baseOrderNum,
-        settlementMethod: 'cash',
-        driverName: 'رضا احمدی',
-        deliverySlot: '۱۰ تا ۱۲',
-        statusLabel: 'تحویل‌شده و تسویه کامل نقدی',
-      },
-      {
-        date: '1405/09/01',
-        title: `دریافت تسویه نقدی بابت سفارش ${baseOrderNum}`,
-        creditRial: 85_000_000,
-        kind: 'credit',
-        orderCode: baseOrderNum,
-        settlementMethod: 'cash',
-        cash: {
-          channelLabel: 'کارت‌خوان سیار در محل',
-          trackingCode: `RRN-90${baseOrderNum}`,
-          paidAt: '۱۴۰۵/۰۹/۰۱ · ساعت ۱۱:۲۰',
-          driverName: 'رضا احمدی',
-        },
-      },
-      {
-        date: '1405/09/01',
-        title: 'مانده بدهی جاری طرف حساب',
-        kind: 'balance',
-      },
-    ];
-    const historicalSpecs = buildHistoricalSampleSpecs(
-      customer,
-      fallbackCashSpecs.length
-    );
-
-    return buildLedger(
-      customer.id,
-      customer,
-      [...historicalSpecs, ...fallbackCashSpecs, ...liveReturnSpecs],
-      liveOrders
-    );
+        orderCode: order.code,
+        deliverySlot: order.deliverySlot,
+        driverName: order.driverName || undefined,
+        orderNote: order.notes || undefined,
+      });
+    }
   }
 
-  const paidPart = Math.round(customer.credit.usedCreditRial * 0.35);
-  const firstInvoice = customer.credit.usedCreditRial + paidPart;
+  const allSpecs = [...liveInvoiceSpecs, ...liveReturnSpecs];
+  if (allSpecs.length === 0) return [];
 
-  const fallbackCreditSpecs: RawLedgerSpec[] = [
-    {
-      date: '1405/08/24',
-      title: `ایجاد فاکتور با شماره سفارش ${baseOrderNum}`,
-      debitRial: firstInvoice,
-      kind: 'debit',
-      orderCode: baseOrderNum,
-      settlementMethod: 'cheque',
-      driverName: 'سعید محمدی',
-      deliverySlot: '۱۲ تا ۱۴',
-      statusLabel: 'تحویل‌شده — تسویه چکی',
-    },
-    {
-      date: '1405/08/28',
-      title: `دریافت چک صیادی بابت سفارش ${baseOrderNum}`,
-      creditRial: paidPart,
-      kind: 'credit',
-      orderCode: baseOrderNum,
-      settlementMethod: 'cheque',
-      cheque: {
-        sayadiId: `41058820${baseOrderNum}41`,
-        chequeNumber: `${baseOrderNum.slice(-5)} / 14`,
-        bankName: 'بانک ملت',
-        branchName: 'شعبه مرکزی تهران',
-        dueDate: customer.credit.dueDateJalali ?? '1405/09/25',
-        amountRial: paidPart,
-        status: 'pending',
-        statusNote: 'چک صیادی در سامانه ثبت و تایید شده است.',
-      },
-    },
-    {
-      date: '1405/08/28',
-      title: 'مانده بدهی جاری طرف حساب',
-      kind: 'balance',
-    },
-  ];
-  const historicalSpecs = buildHistoricalSampleSpecs(
-    customer,
-    fallbackCreditSpecs.length
-  );
-
-  return buildLedger(
-    customer.id,
-    customer,
-    [...historicalSpecs, ...fallbackCreditSpecs, ...liveReturnSpecs],
-    liveOrders
-  );
+  return buildLedger(customer.id, customer, allSpecs, liveOrders);
 }
