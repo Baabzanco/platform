@@ -966,7 +966,8 @@ export default function App() {
             activePage !== 'customers' &&
             activePage !== 'product_photos' &&
             activePage !== 'inventory' &&
-            activePage !== 'returns' && (
+            activePage !== 'returns' &&
+            activePage !== 'supply_management' && (
             <DailyCalendarBar
               days={weekDays}
               selectedDateKey={selectedDateKey}

@@ -1,15 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  Boxes,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
-  PackagePlus,
   Plus,
-  Printer,
   Search,
   Snowflake,
   Table2,
@@ -33,7 +27,6 @@ interface SupplyManagementPageProps {
   onPrint?: () => void;
 }
 
-type SupplyViewMode = 'by_product' | 'matrix_by_date';
 type SupplyHorizonDays = 3 | 7;
 type SupplyTempFilter = 'all' | 'fresh' | 'frozen';
 
@@ -43,30 +36,20 @@ function formatKgValue(val: number): string {
   }).format(val);
 }
 
-function getDayOffsetLabel(offset: number): string {
-  if (offset === 0) return 'امروز';
-  if (offset === 1) return 'فردا';
-  return `${toPersianDigits(offset)} روز دیگر`;
-}
-
 export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
   orders,
   inventoryItems,
   startDateKey = DEFAULT_SELECTED_DATE_KEY,
   onOpenOrder,
-  onNavigateToInventory,
+  onNavigateToInventory: _onNavigateToInventory,
   onGenerateSampleData,
-  onPrint,
+  onPrint: _onPrint,
 }) => {
   const [horizonDaysCount, setHorizonDaysCount] =
     useState<SupplyHorizonDays>(7);
-  const [viewMode, setViewMode] = useState<SupplyViewMode>('by_product');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [tempFilter, setTempFilter] = useState<SupplyTempFilter>('all');
-  const [expandedProductKeys, setExpandedProductKeys] = useState<
-    Record<string, boolean>
-  >({});
   const [selectedMatrixCell, setSelectedMatrixCell] = useState<{
     productKey: string;
     dateKey: string;
@@ -148,10 +131,6 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
     return { item, day };
   }, [selectedMatrixCell, filteredDeficits]);
 
-  const toggleExpanded = (key: string) => {
-    setExpandedProductKeys((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
   return (
     <div className="flex flex-col gap-3 sm:gap-4 w-full min-w-0 overflow-x-hidden">
       {/* Filter & View Switcher Toolbar */}
@@ -220,7 +199,7 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
           </div>
         </div>
 
-        {/* Horizon Toggle (3 / 7 Days) & Two View Mode Tabs */}
+        {/* Horizon Toggle (3 / 7 Days) */}
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
           <div
             role="group"
@@ -245,44 +224,6 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
                 <span>{toPersianDigits(days)} روز آینده</span>
               </button>
             ))}
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="حالت نمایش مدیریت تامین"
-            className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'by_product'}
-              onClick={() => {
-                setViewMode('by_product');
-                setSelectedMatrixCell(null);
-              }}
-              className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                viewMode === 'by_product'
-                  ? 'bg-[#0f5864] text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Boxes className="w-3.5 h-3.5 shrink-0" />
-              <span>تفکیک بر اساس محصول</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'matrix_by_date'}
-              onClick={() => setViewMode('matrix_by_date')}
-              className={`h-8 sm:h-7 px-2.5 sm:px-3 rounded-md text-[11px] sm:text-xs font-bold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                viewMode === 'matrix_by_date'
-                  ? 'bg-[#0f5864] text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Table2 className="w-3.5 h-3.5 shrink-0" />
-              <span>جدول ماتریسی تاریخ‌ها</span>
-            </button>
           </div>
         </div>
       </section>
@@ -310,355 +251,8 @@ export const SupplyManagementPage: React.FC<SupplyManagementPageProps> = ({
             </button>
           )}
         </section>
-      ) : viewMode === 'by_product' ? (
-        /* VIEW 1: Product-by-Product Net Deficit (Mobile Cards + Desktop Table) */
-        <section className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden w-full min-w-0">
-          {filteredDeficits.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              موردی مطابق فیلتر انتخاب‌شده یافت نشد.
-            </div>
-          ) : (
-            <>
-              {/* Mobile Card Stack (Zero Horizontal Scroll) */}
-              <div className="md:hidden divide-y divide-slate-200">
-                {filteredDeficits.map((item) => {
-                  const isExpanded = Boolean(expandedProductKeys[item.key]);
-                  return (
-                    <div key={`mob-${item.key}`} className="p-3.5 space-y-2.5">
-                      <div
-                        onClick={() => toggleExpanded(item.key)}
-                        className="flex items-start justify-between gap-2.5 cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            {item.isFrozen && (
-                              <Snowflake className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                            )}
-                            <h3 className="text-[13px] font-bold text-slate-900 leading-snug break-words">
-                              {item.productName}
-                            </h3>
-                          </div>
-                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5">
-                            <span>{item.groupName}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">
-                              {toPersianDigits(item.contributingOrders.length)} ردیف سفارش
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="text-left shrink-0 flex flex-col items-end">
-                          <span
-                            dir="ltr"
-                            className="text-sm font-bold text-rose-700 tabular-nums"
-                          >
-                            -{formatKgValue(item.netDeficitKg)} کیلو
-                          </span>
-                          <span className="text-[10px] font-semibold text-rose-600">
-                            نیاز خرید
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Compact 3-Metric Strip */}
-                      <div className="grid grid-cols-3 gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200/80 text-center">
-                        <div>
-                          <div className="text-[10px] text-slate-500">موجودی فعلی</div>
-                          <div className="text-[11px] font-bold text-slate-800 tabular-nums">
-                            {formatKgValue(item.currentStockKg)} ک
-                          </div>
-                        </div>
-                        <div className="border-x border-slate-200">
-                          <div className="text-[10px] text-slate-500">مصرف دوره</div>
-                          <div className="text-[11px] font-bold text-slate-800 tabular-nums">
-                            {formatKgValue(item.totalUpcomingDemandKg)} ک
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-slate-500">شروع کسری</div>
-                          <div className="text-[11px] font-bold text-rose-700">
-                            {getDayOffsetLabel(item.firstDeficitDayOffset)}
-                          </div>
-                        </div>
-                      </div>
-
-
-
-                      <button
-                        type="button"
-                        onClick={() => toggleExpanded(item.key)}
-                        className="no-print w-full h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 flex items-center justify-between"
-                      >
-                        <span>مشاهده تفکیک سفارش‌ها و روزها</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 shrink-0" />
-                        )}
-                      </button>
-
-                      {isExpanded && (
-                        <div className="space-y-2 pt-1">
-                          {item.dailyDeficits.map((day) => (
-                            <div
-                              key={day.dateKey}
-                              className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-2"
-                            >
-                              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70">
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-slate-900">
-                                    {day.weekdayName} {day.dateLabel}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500 tabular-nums">
-                                    ابتدای روز: {formatKgValue(day.openingStockKg)} ک · سفارش: {formatKgValue(day.dayDemandKg)} ک
-                                  </div>
-                                </div>
-                                <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[11px] font-bold tabular-nums shrink-0">
-                                  -{formatKgValue(day.incrementalDeficitKg)} ک
-                                </span>
-                              </div>
-                              <div className="space-y-1.5">
-                                {day.orders.map((ord) => (
-                                  <button
-                                    key={`${ord.orderId}-${ord.deliverySlot}`}
-                                    type="button"
-                                    onClick={() =>
-                                      onOpenOrder(ord.orderId, ord.deliveryDate)
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-md bg-white border border-slate-200 text-right flex items-center justify-between gap-2"
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="text-[11px] font-bold text-slate-800 truncate">
-                                        {ord.customerName}
-                                      </div>
-                                      <div className="text-[10px] text-slate-500 tabular-nums">
-                                        کد {ord.orderCode} · {ord.deliverySlot}
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <span className="text-[11px] font-bold text-slate-700 tabular-nums">
-                                        {formatKgValue(ord.committedWeightKg)} ک
-                                      </span>
-                                      <ExternalLink className="w-3.5 h-3.5 text-[#0f5864]" />
-                                    </div>
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* Mobile Total Summary Footer */}
-                <div className="px-3.5 py-3 bg-slate-50 flex items-center justify-between gap-2 text-xs font-bold">
-                  <span className="text-slate-700">
-                    جمع خالص کسری ({toPersianDigits(filteredDeficits.length)} قلم)
-                  </span>
-                  <span dir="ltr" className="text-sm text-rose-700 tabular-nums">
-                    -{formatKgValue(filteredNetDeficitKg)} کیلو
-                  </span>
-                </div>
-              </div>
-
-              {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-right border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
-                      <th className="py-3 px-4">محصول و گروه</th>
-                      <th className="py-3 px-3 text-center whitespace-nowrap">
-                        موجودی فعلی
-                      </th>
-                      <th className="py-3 px-3 text-center whitespace-nowrap">
-                        مجموع سفارش‌های {toPersianDigits(horizonDaysCount)} روز
-                      </th>
-                      <th className="py-3 px-3 text-center whitespace-nowrap">
-                        اولین روز کسری
-                      </th>
-
-                      <th className="py-3 px-4 text-left whitespace-nowrap">
-                        خالص کسری (نیاز خرید)
-                      </th>
-                      <th className="no-print py-3 px-3 w-12" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 text-xs">
-                    {filteredDeficits.map((item) => {
-                      const isExpanded = Boolean(expandedProductKeys[item.key]);
-                      return (
-                        <React.Fragment key={item.key}>
-                          <tr
-                            onClick={() => toggleExpanded(item.key)}
-                            className="hover:bg-rose-50/35 transition-colors cursor-pointer"
-                          >
-                            <td className="py-3.5 px-4">
-                              <div className="flex items-center gap-2">
-                                {item.isFrozen && (
-                                  <Snowflake className="w-4 h-4 text-sky-600 shrink-0" />
-                                )}
-                                <div>
-                                  <div className="font-bold text-slate-900 text-[13px]">
-                                    {item.productName}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
-                                    <span>{item.groupName}</span>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="tabular-nums">
-                                      {toPersianDigits(item.contributingOrders.length)} ردیف سفارش
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-3 text-center font-semibold text-slate-700 tabular-nums whitespace-nowrap">
-                              {formatKgValue(item.currentStockKg)} کیلو
-                            </td>
-
-                            <td className="py-3.5 px-3 text-center font-semibold text-slate-700 tabular-nums whitespace-nowrap">
-                              {formatKgValue(item.totalUpcomingDemandKg)} کیلو
-                            </td>
-
-                            <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                              <div className="font-bold text-slate-900">
-                                {item.firstDeficitDateLabel}
-                              </div>
-                              <div className="text-[10px] text-rose-700 font-semibold">
-                                {getDayOffsetLabel(item.firstDeficitDayOffset)}
-                              </div>
-                            </td>
-
-
-
-                            <td className="py-3.5 px-4 text-left whitespace-nowrap">
-                              <div className="inline-flex flex-col items-end">
-                                <span
-                                  dir="ltr"
-                                  className="text-sm font-bold text-rose-700 tabular-nums"
-                                >
-                                  -{formatKgValue(item.netDeficitKg)} کیلو
-                                </span>
-                                <span className="text-[10px] text-rose-600 font-semibold">
-                                  خرید {formatKgValue(item.netDeficitKg)} کیلو
-                                </span>
-                              </div>
-                            </td>
-
-                            <td className="no-print py-3.5 px-3 text-center">
-                              <button
-                                type="button"
-                                aria-label="نمایش جزئیات روزها و سفارش‌ها"
-                                aria-expanded={isExpanded}
-                                className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:bg-white hover:text-[#0f5864] inline-flex items-center justify-center"
-                              >
-                                {isExpanded ? (
-                                  <ChevronUp className="w-4 h-4" />
-                                ) : (
-                                  <ChevronDown className="w-4 h-4" />
-                                )}
-                              </button>
-                            </td>
-                          </tr>
-
-                          {/* Expanded Daily & Order-by-Order Deficit Breakdown */}
-                          {isExpanded && (
-                            <tr className="bg-slate-50/85">
-                              <td colSpan={7} className="p-4">
-                                <div className="space-y-2.5">
-                                  <div className="text-[11px] font-bold text-slate-700 flex items-center justify-between">
-                                    <span>
-                                      جزئیات روزهایی که «{item.productName}» کسری دارد (پس از کسر موجودی قابل فروش انبار):
-                                    </span>
-                                    <span className="text-rose-700 tabular-nums">
-                                      جمع خالص کسری: {formatKgValue(item.netDeficitKg)} کیلوگرم
-                                    </span>
-                                  </div>
-
-                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                    {item.dailyDeficits.map((day) => (
-                                      <div
-                                        key={day.dateKey}
-                                        className="bg-white border border-slate-200 rounded-lg p-3 space-y-2"
-                                      >
-                                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                                          <div>
-                                            <div className="text-xs font-bold text-slate-900">
-                                              {day.weekdayName} {day.dateLabel}
-                                            </div>
-                                            <div className="text-[10px] text-slate-500 tabular-nums">
-                                              موجودی مانده ابتدای روز: {formatKgValue(day.openingStockKg)} کیلو · مجموع سفارش روز: {formatKgValue(day.dayDemandKg)} کیلو
-                                            </div>
-                                          </div>
-                                          <span className="px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold tabular-nums shrink-0">
-                                            کسری خالص: {formatKgValue(day.incrementalDeficitKg)} کیلو
-                                          </span>
-                                        </div>
-
-                                        <div className="space-y-1.5">
-                                          {day.orders.map((ord) => (
-                                            <button
-                                              key={`${ord.orderId}-${ord.deliverySlot}`}
-                                              type="button"
-                                              onClick={() =>
-                                                onOpenOrder(
-                                                  ord.orderId,
-                                                  ord.deliveryDate
-                                                )
-                                              }
-                                              className="w-full px-2.5 py-2 rounded-md bg-slate-50 hover:bg-sky-50 border border-slate-200/80 text-right flex items-center justify-between gap-2 transition-colors"
-                                            >
-                                              <div className="min-w-0">
-                                                <div className="text-[11px] font-bold text-slate-800 truncate">
-                                                  {ord.customerName}
-                                                </div>
-                                                <div className="text-[10px] text-slate-500 tabular-nums">
-                                                  کد {ord.orderCode} · بازه {ord.deliverySlot}
-                                                </div>
-                                              </div>
-                                              <div className="flex items-center gap-1.5 shrink-0">
-                                                <span className="text-[11px] font-bold text-slate-700 tabular-nums">
-                                                  {formatKgValue(ord.committedWeightKg)} کیلو
-                                                </span>
-                                                <ExternalLink className="w-3.5 h-3.5 text-[#0f5864]" />
-                                              </div>
-                                            </button>
-                                          ))}
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-slate-50 border-t-2 border-slate-200 text-xs font-bold">
-                      <td colSpan={4} className="py-3.5 px-4 text-slate-700">
-                        جمع کل خالص کسری اقلام نمایش‌داده‌شده ({toPersianDigits(filteredDeficits.length)} قلم کالا)
-                      </td>
-                      <td
-                        dir="ltr"
-                        className="py-3.5 px-4 text-left text-sm text-rose-700 tabular-nums whitespace-nowrap"
-                      >
-                        -{formatKgValue(filteredNetDeficitKg)} کیلو
-                      </td>
-                      <td className="no-print" />
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
       ) : (
-        /* VIEW 2: Product x Date Matrix Table */
+        /* Product x Date Matrix Table */
         <section className="space-y-3 w-full min-w-0">
           <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden w-full min-w-0">
             <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
